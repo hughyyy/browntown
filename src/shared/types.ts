@@ -30,6 +30,36 @@ export type TranscriptionStatus = "pending" | "running" | "done" | "failed";
 /** Per-user preference for where transcript text appears (`D-26`). */
 export type TranscriptMode = "on-play" | "below" | "hidden";
 
+/** External services whose token an admin stores (`D-44`, `D-50`). */
+export type ProviderName = "klipy" | "xai" | "openrouter" | "huggingface" | "scrappey";
+
+/** Product functions that are served by a provider/model/voice (`D-44`). */
+export type FunctionName = "transcription" | "agents" | "tts" | "gifs" | "web_search";
+
+/** A provider as the console sees it: never the token itself (`D-50`). */
+export interface ProviderStatus {
+  provider: ProviderName;
+  configured: boolean;
+  updatedAt: number | null;
+  last4: string | null;
+}
+
+/** Which provider/model/voice serves one function. */
+export interface FunctionSetting {
+  function: FunctionName;
+  /** `local` means the box runs it itself (the STT worker, browser TTS). */
+  provider: ProviderName | "local";
+  model: string | null;
+  voice: string | null;
+}
+
+/** Where an `@handle` token sits in a message body (`D-52`). */
+export interface MentionSpan {
+  userId: UserId;
+  start: number;
+  length: number;
+}
+
 /** `light` / `dark` pick one half of a palette pair; `system` follows the OS. */
 export type ThemeMode = "light" | "dark" | "system";
 
@@ -123,6 +153,8 @@ export interface Message {
   attachments: Attachment[];
   /** Users mentioned with `@handle` (`D-11`). */
   mentions: UserId[];
+  /** Where each mention sits in `body`, so the UI renders the current handle (`D-52`). */
+  mentionSpans?: MentionSpan[];
   /** Aggregated: one entry per emoji, with the users who reacted. */
   reactions: Reaction[];
 }
