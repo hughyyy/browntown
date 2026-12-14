@@ -6,6 +6,22 @@
     <meta name="color-scheme" content="dark light" />
     <meta name="description" content="BrownTown — private chat for one group." />
     <title>BrownTown</title>
+
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/icons/icon-192.png" type="image/png" sizes="192x192" />
+    <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="BrownTown" />
+    <!-- Browser chrome colour per OS mode; the manifest carries the dark default. -->
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f4f6f8" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#101418" />
+
+    <!--
+      Paints the stored theme before the first frame (`theme/useTheme.ts` writes
+      the keys). Same-origin classic script so the CSP needs no 'unsafe-inline'.
+    -->
+    <script src="/theme-boot.js"></script>
   </head>
   <body>
     <div id="app"></div>

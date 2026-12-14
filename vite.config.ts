@@ -6,6 +6,10 @@ const API_TARGET = "http://127.0.0.1:3000";
 
 export default defineConfig({
   plugins: [vue()],
+  // PWA assets live with the client: `src/client/public` is served at `/` in dev
+  // and copied into `dist/client` on build, so `COPY src` in the Dockerfile
+  // already carries `/manifest.webmanifest`, `/sw.js`, `/theme-boot.js`, `/icons`.
+  publicDir: "src/client/public",
   server: {
     port: 5173,
     strictPort: true,

@@ -361,3 +361,76 @@
   --shadow-overlay: 0 6px 24px rgba(0, 0, 0, 0.2);
   --shadow-modal: 0 12px 48px rgba(0, 0, 0, 0.26);
 }
+
+/*
+ * `vuedemonde/theme.css` defines the default dark palette on `:root` only, so a
+ * scoped element (`data-theme="dark"`, used by the theme-picker previews) would
+ * inherit whatever the document is in. Repeating the same values under the id
+ * makes `data-theme` mean the same thing at any level.
+ */
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg: #101418;
+  --surface-1: #171c22;
+  --surface-2: #1e242c;
+  --surface-3: #242b34;
+  --canvas-bg: #0c0f14;
+  --overlay: rgba(4, 8, 12, 0.55);
+
+  --text: #d7dde4;
+  --text-2: #a9b2bd;
+  --text-3: #7d8794;
+  --text-disabled: #5a6472;
+
+  --line: #2a323c;
+  --line-strong: #38434f;
+  --divider: #232a32;
+
+  --accent: #4f9cf9;
+  --accent-2: #4f9cf9;
+  --accent-gradient: linear-gradient(var(--accent), var(--accent-2));
+  --accent-strong: #6aaefc;
+  --accent-soft: rgba(79, 156, 249, 0.14);
+  --accent-ink: #08131f;
+
+  --ok: #3ecf6e;
+  --ok-soft: rgba(62, 207, 110, 0.14);
+  --warn: #f0a33c;
+  --warn-soft: rgba(240, 163, 60, 0.14);
+  --err: #f25d5d;
+  --err-soft: rgba(242, 93, 93, 0.14);
+  --run: #e0b64f;
+  --run-soft: rgba(224, 182, 79, 0.14);
+  --info: #4fc3f7;
+  --info-soft: rgba(79, 195, 247, 0.14);
+  --link: #2980b9;
+  --reasoning: #e8a05c;
+
+  --shadow-raised: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-overlay: 0 6px 24px rgba(0, 0, 0, 0.5);
+  --shadow-modal: 0 12px 48px rgba(0, 0, 0, 0.6);
+}
+
+/*
+ * AA corrections on top of the library palettes (`FR-34`). Measured with the
+ * WCAG 2.2 formula on the computed tokens, both modes of all six pairs.
+ *
+ * - Sunshine (2.60:1) and Mint (3.45:1) ship an `--accent-ink` that leaves the
+ *   primary button's label below 4.5:1 on its accent. The button fills with
+ *   `--accent-strong`, so the ink is chosen for that fill: near-black on
+ *   Sunshine (4.91:1) and white on Mint (5.05:1).
+ * - The default dark palette's `--link` is 4.30:1 on `--bg`; the same hue as
+ *   its accent is 6.57:1.
+ */
+[data-theme="sunshine"] {
+  --accent-ink: #101418;
+}
+
+[data-theme="mint"] {
+  --accent-ink: #ffffff;
+}
+
+[data-theme="dark"] {
+  --link: #4f9cf9;
+}

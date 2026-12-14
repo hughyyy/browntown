@@ -1,149 +1,176 @@
 <script setup lang="ts">
-import { RouterLink } from "vue-router";
-import { THEME_MODE_LABELS, THEME_MODES } from "../theme/mode";
-import { accentOf, useTheme } from "../theme/useTheme";
+/**
+ * Settings (`FR-4`–`FR-6`, `FR-22`, `FR-33`, `FR-39`, `NFR-2`): profile,
+ * appearance, voice, sessions, about. Every section talks to the API through
+ * `session.ts`; the appearance section works signed out (device-local theme).
+ */
+import { onMounted, ref } from "vue";
+import { RouterLink, useRouter } from "vue-router";
+import { useSession } from "../session";
+import Avatar from "../ui/Avatar.vue";
+import { announce } from "../ui/status";
+import AppearanceSection from "./settings/AppearanceSection.vue";
+import ProfileSection from "./settings/ProfileSection.vue";
+import SessionsSection from "./settings/SessionsSection.vue";
+import VoiceSection from "./settings/VoiceSection.vue";
 
-const { mode, activePairKey, pairs, setMode, setPair } = useTheme();
+const router = useRouter();
+const { me, signedIn, signOut, load } = useSession();
 
-// Read once: theme.css is already loaded, and the declared accents do not change.
-const swatches = pairs.map((pair) => ({
-  ...pair,
-  lightSwatch: accentOf(pair.light)?.from ?? "var(--line-strong)",
-  darkSwatch: accentOf(pair.dark)?.from ?? "var(--line-strong)",
-}));
+const signingOut = ref(false);
+
+onMounted(() => void load());
+
+async function handleSignOut(): Promise<void> {
+  signingOut.value = true;
+  try {
+    await signOut();
+    announce("Signed out.");
+    await router.replace({ name: "login" });
+  } finally {
+    signingOut.value = false;
+  }
+}
 </script>
 
 <template>
-  <main class="page">
-    <header class="page__header">
-      <h1>Settings</h1>
-      <RouterLink to="/">Back to chat</RouterLink>
-    </header>
-
-    <section aria-labelledby="theme-heading">
-      <h2 id="theme-heading">Theme</h2>
-
-      <fieldset class="modes">
-        <legend>Mode</legend>
-        <label v-for="option in THEME_MODES" :key="option" class="modes__option">
-          <input
-            type="radio"
-            name="theme-mode"
-            :value="option"
-            :checked="mode === option"
-            @change="setMode(option)"
-          />
-          {{ THEME_MODE_LABELS[option] }}
-        </label>
-      </fieldset>
-
-      <div class="pairs" role="group" aria-labelledby="theme-heading">
+  <main id="main" class="settings">
+    <header class="settings__header">
+      <div>
+        <h1>Settings</h1>
+        <p v-if="signedIn && me" class="settings__who muted">
+          <Avatar :url="me.user.avatarUrl" :name="me.user.displayName" :size="24" />
+          {{ me.user.displayName }} <span aria-hidden="true">·</span> @{{ me.user.handle }}
+        </p>
+      </div>
+      <div class="settings__actions">
+        <RouterLink class="button button--quiet" to="/">Back to chat</RouterLink>
         <button
-          v-for="pair in swatches"
-          :key="pair.key"
+          v-if="signedIn"
           type="button"
-          class="pair"
-          :class="{ 'pair--active': pair.key === activePairKey }"
-          :aria-pressed="pair.key === activePairKey"
-          @click="setPair(pair.key)"
+          class="button"
+          :disabled="signingOut"
+          @click="handleSignOut"
         >
-          <span class="pair__swatch" aria-hidden="true">
-            <span class="pair__half" :style="{ background: pair.lightSwatch }" />
-            <span class="pair__half" :style="{ background: pair.darkSwatch }" />
-          </span>
-          <span class="pair__label">{{ pair.label }}</span>
+          {{ signingOut ? "Signing out…" : "Sign out" }}
         </button>
       </div>
+    </header>
 
-      <p class="hint">
-        Saved on this device for the first paint; the account-wide preference (FR-33) is written
-        with the profile API.
-      </p>
-    </section>
+    <div class="settings__layout">
+      <nav class="settings__nav" aria-label="Settings sections">
+        <a href="#profile">Profile</a>
+        <a href="#appearance">Appearance</a>
+        <a href="#voice">Voice notes</a>
+        <a href="#sessions">Sessions</a>
+        <a href="#about">About</a>
+      </nav>
+
+      <div class="settings__body">
+        <ProfileSection />
+        <AppearanceSection />
+        <VoiceSection />
+        <SessionsSection />
+
+        <section id="about" class="section" aria-labelledby="about-heading">
+          <h2 id="about-heading" class="section__heading">About</h2>
+          <p class="muted section__lede">
+            BrownTown is private to this group: no federation, no phone numbers, no outside
+            contacts. Messages, media and transcripts are stored in plain text on the server’s own
+            disk — this is <strong>not end-to-end encrypted</strong>, because search and automatic
+            transcription read the text and audio. Backups are encrypted before they leave the
+            server.
+          </p>
+        </section>
+      </div>
+    </div>
   </main>
 </template>
 
 <style scoped>
-.page__header {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 16px;
+.settings {
+  max-width: 960px;
+  margin: 0 auto;
+  padding:
+    calc(24px + env(safe-area-inset-top))
+    calc(20px + env(safe-area-inset-right))
+    calc(48px + env(safe-area-inset-bottom))
+    calc(20px + env(safe-area-inset-left));
 }
 
-h2 {
-  margin: 32px 0 12px;
-  font-size: var(--fs-20);
-}
-
-.modes {
+.settings__header {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 20px;
-  margin: 0 0 20px;
-  padding: 0;
-  border: 0;
+  gap: 16px;
+  align-items: flex-start;
+  justify-content: space-between;
+  margin-bottom: 24px;
 }
 
-.modes legend {
-  margin-bottom: 8px;
-  color: var(--text-2);
-  font-size: var(--fs-13);
-}
-
-.modes__option {
-  display: inline-flex;
+.settings__who {
+  display: flex;
+  gap: 8px;
   align-items: center;
-  gap: 6px;
+  margin: 8px 0 0;
+  font-size: var(--fs-14);
 }
 
-.pairs {
+.settings__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.settings__layout {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-  gap: 12px;
+  grid-template-columns: 180px minmax(0, 1fr);
+  gap: 32px;
 }
 
-.pair {
+.settings__nav {
+  position: sticky;
+  top: 24px;
+  align-self: start;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--surface-1);
+  gap: 2px;
+  margin: 0;
+}
+
+.settings__nav a {
+  padding: 7px 10px;
+  border-radius: var(--radius-md);
+  color: var(--text-2);
+  font-size: var(--fs-14);
+  text-decoration: none;
+}
+
+.settings__nav a:hover {
+  background: var(--surface-2);
   color: var(--text);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
 }
 
-.pair:hover {
-  border-color: var(--line-strong);
+.settings__body {
+  min-width: 0;
 }
 
-.pair--active {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
-}
+@media (max-width: 899.98px) {
+  .settings__layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
 
-.pair__swatch {
-  display: flex;
-  height: 32px;
-  overflow: hidden;
-  border-radius: 6px;
-}
+  .settings__nav {
+    position: static;
+    flex-direction: row;
+    gap: 4px;
+    overflow-x: auto;
+    padding-bottom: 4px;
+  }
 
-.pair__half {
-  flex: 1;
-}
-
-.pair__label {
-  font-size: var(--fs-13);
-}
-
-.hint {
-  margin-top: 16px;
-  color: var(--text-3);
-  font-size: var(--fs-13);
+  .settings__nav a {
+    flex: none;
+    border: 1px solid var(--line);
+  }
 }
 </style>

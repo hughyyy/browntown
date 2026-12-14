@@ -1,14 +1,48 @@
 import { createRouter, createWebHistory } from "vue-router";
+import { onUnauthorized } from "./api";
 import ChatPage from "./pages/ChatPage.vue";
+import InvitePage from "./pages/InvitePage.vue";
 import LoginPage from "./pages/LoginPage.vue";
 import SettingsPage from "./pages/SettingsPage.vue";
+import { useSession } from "./session";
+
+declare module "vue-router" {
+  interface RouteMeta {
+    /** Needs a signed-in user; `/settings` works signed out (appearance only). */
+    requiresAuth?: boolean;
+  }
+}
 
 export const router = createRouter({
   history: createWebHistory(),
   routes: [
-    { path: "/", name: "chat", component: ChatPage },
+    { path: "/", name: "chat", component: ChatPage, meta: { requiresAuth: true } },
     { path: "/login", name: "login", component: LoginPage },
+    { path: "/invite/:code", name: "invite", component: InvitePage },
     { path: "/settings", name: "settings", component: SettingsPage },
     { path: "/:pathMatch(.*)*", name: "not-found", redirect: "/" },
   ],
+});
+
+const session = useSession();
+
+router.beforeEach(async (to) => {
+  if (session.status.value === "unknown") await session.load();
+
+  // A server that cannot answer `/api/me` is not "signed out": the page shows the
+  // error and offers a retry instead of bouncing the person to the login form.
+  if (to.meta.requiresAuth === true && session.status.value === "signed-out") {
+    return { name: "login", query: { next: to.fullPath } };
+  }
+  if (to.name === "login" && session.signedIn.value) return { path: "/" };
+  return true;
+});
+
+// One reaction to a lost session, wherever the 401 came from (`api.ts` dedupes
+// the burst); never while already on the login page, so there is no loop.
+onUnauthorized(() => {
+  session.clear();
+  const current = router.currentRoute.value;
+  if (current.name === "login") return;
+  void router.replace({ name: "login", query: { next: current.fullPath } });
 });

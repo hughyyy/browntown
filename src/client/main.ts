@@ -4,10 +4,14 @@ import "vuedemonde/theme.css";
 import "./styles/vuedemonde-themes.css";
 import "./styles/base.css";
 import App from "./App.vue";
+import { registerServiceWorker } from "./pwa/register";
 import { router } from "./router";
 import { useTheme } from "./theme/useTheme";
 
-// Apply the stored theme before mounting so the first paint is not white.
+// Applies the stored theme before mounting. `public/theme-boot.js` has already
+// painted the resolved theme from the same keys; this keeps `system` live.
 useTheme();
 
 createApp(App).use(router).mount("#app");
+
+registerServiceWorker();
