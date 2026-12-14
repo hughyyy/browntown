@@ -62,3 +62,12 @@ Kept current by the orchestrator. Facts marked with the worker report that owns 
 - `PUBLIC_ORIGIN` must be set or every non-GET is refused by the origin guard (by design).
 - Host runs six other projects on 4 vCPU / 8 GB; the STT worker is the only CPU burst and
   is capped at one job at a time.
+
+## Final CHAT-UI pass (after the current follow-ups land)
+
+1. Use the new `/c/:id` record from SHELL's router instead of the `url.ts` path-capture
+   workaround, so deep links and back/forward address the conversation properly.
+2. Render `attachment.transcription` from message pages (CHAT-SERVER added it): a fresh
+   device must show a finished transcript without waiting for a live `transcription.updated`
+   frame; IndexedDB stays a cache, not the source of truth.
+3. Re-check the details-pane toggle after the layout change and re-measure button contrast.
