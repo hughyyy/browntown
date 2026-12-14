@@ -12,6 +12,7 @@ import {
   addMessage,
   createChannel,
   createDm,
+  createSelfConversation,
   openSocket,
   seedUser,
   sleep,
@@ -154,6 +155,100 @@ test("typing from a non-member, or into a channel, is dropped", async (t) => {
   assert.equal(a.count("typing"), 0);
   assert.equal(b.count("typing"), 0);
   assert.equal(c.count("typing"), 0);
+});
+
+test("recording activity reaches members with a 6 s expiry and is throttled", async (t) => {
+  const harness = await startHarness();
+  t.after(() => harness.close());
+  const alice = seedUser(harness.db, "alice");
+  const bob = seedUser(harness.db, "bob");
+  const dm = createDm(harness.db, alice, bob);
+
+  const a = await connect(harness, alice);
+  const b = await connect(harness, bob);
+  t.after(async () => {
+    await a.close();
+    await b.close();
+  });
+
+  a.send({ t: "recording", conversationId: dm, active: true });
+  const started = await b.waitFor("activity");
+  assert.equal(started.conversationId, dm);
+  assert.equal(started.userId, alice.id);
+  assert.equal(started.kind, "recording");
+  assert.equal(started.active, true);
+  assert.ok(Number.isInteger(started.until));
+  assert.ok(started.until - Date.now() > 5_000, "active expires about 6 s out");
+
+  a.send({ t: "recording", conversationId: dm, active: true });
+  await sleep(300);
+  assert.equal(b.count("activity"), 1, "a repeat inside the 3 s window is dropped");
+});
+
+test("recording is dropped from a non-member, a channel and notes-to-self", async (t) => {
+  const harness = await startHarness();
+  t.after(() => harness.close());
+  const alice = seedUser(harness.db, "alice");
+  const bob = seedUser(harness.db, "bob");
+  const carol = seedUser(harness.db, "carol");
+  const dm = createDm(harness.db, alice, bob);
+  const channel = createChannel(harness.db, alice, "general");
+  harness.db.run(
+    "INSERT INTO conversation_members (conversation_id, user_id, joined_at) VALUES (?, ?, ?)",
+    channel,
+    alice.id,
+    Date.now(),
+  );
+  const self = createSelfConversation(harness.db, alice);
+
+  const a = await connect(harness, alice);
+  const b = await connect(harness, bob);
+  const c = await connect(harness, carol);
+  t.after(async () => {
+    await a.close();
+    await b.close();
+    await c.close();
+  });
+
+  c.send({ t: "recording", conversationId: dm, active: true });
+  a.send({ t: "recording", conversationId: channel, active: true });
+  a.send({ t: "recording", conversationId: self, active: true });
+  await sleep(400);
+
+  assert.equal(a.count("activity"), 0);
+  assert.equal(b.count("activity"), 0);
+  assert.equal(c.count("activity"), 0);
+});
+
+test("a recording stop clears immediately and resets the throttle", async (t) => {
+  const harness = await startHarness();
+  t.after(() => harness.close());
+  const alice = seedUser(harness.db, "alice");
+  const bob = seedUser(harness.db, "bob");
+  const dm = createDm(harness.db, alice, bob);
+
+  const a = await connect(harness, alice);
+  const b = await connect(harness, bob);
+  t.after(async () => {
+    await a.close();
+    await b.close();
+  });
+
+  a.send({ t: "recording", conversationId: dm, active: true });
+  await b.waitFor("activity", (frame) => frame.active);
+
+  const sentAt = Date.now();
+  a.send({ t: "recording", conversationId: dm, active: false });
+  const stopped = await b.waitFor("activity", (frame) => !frame.active);
+  assert.equal(stopped.active, false);
+  assert.ok(Number.isInteger(stopped.until));
+  assert.ok(stopped.until - sentAt < 2_000, "a stop expires now, not 6 s out");
+
+  // The stop reset the window, so the next start broadcasts at once.
+  a.send({ t: "recording", conversationId: dm, active: true });
+  const restarted = await b.waitFor("activity", (frame) => frame.active);
+  assert.equal(restarted.active, true);
+  assert.equal(b.count("activity"), 3);
 });
 
 test("a read cursor advances and never regresses", async (t) => {

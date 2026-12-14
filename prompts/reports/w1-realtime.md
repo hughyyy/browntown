@@ -71,3 +71,17 @@ client exists yet.
   returns `presence: "away"`.
 - Verified after the change: `npx tsc -p tsconfig.server.json --noEmit` exit 0; realtime 11/11; auth 50/50.
 - The "ask REALTIME for a `presenceState` accessor" note above is closed by this delta.
+
+## Delta — FR-48 recording activity (server half, no shared edits)
+- New `realtime/recording.ts`, dispatched from `connections.ts` on the existing `recording` frame; the typing
+  path is untouched.
+- Accepts `dm`/`group` only, after membership, and drops the notes-to-self conversation (`FR-44`/`D-36`): a
+  conversation with no member other than the sender shows no activity. Channels are dropped before membership
+  (every user is a channel member).
+- A start broadcasts `{t:'activity',kind:'recording',active:true,until:now+6000}`, throttled to one per
+  user+conversation per 3 s. A stop is never throttled: it broadcasts `active:false,until:now` and resets the
+  window so the next start announces at once. The sender's own socket receives it (as with typing); hiding
+  the reader's own activity is client-side (`FR-48`).
+- Tests: member broadcast with a ~6 s `until` and a throttled repeat; non-member, channel and notes-to-self all
+  dropped; stop clears immediately and the next start still broadcasts.
+- Verified: `npx tsc -p tsconfig.server.json --noEmit` exit 0; realtime suite 14/14.

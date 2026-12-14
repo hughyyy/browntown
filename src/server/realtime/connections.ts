@@ -35,6 +35,7 @@ import {
   TEST_PRESENCE_TIMINGS,
 } from "./presence.js";
 import { createReads } from "./reads.js";
+import { createRecording } from "./recording.js";
 import { createTyping } from "./typing.js";
 
 /** Native WS ping cadence; Cloudflare drops sockets that look idle. */
@@ -118,6 +119,7 @@ export function registerRealtime(app: FastifyInstance): RealtimeHandle {
   app.decorate("presence", presence);
   const typing = createTyping({ db: app.db, access: app.access, hub: app.hub });
   const reads = createReads({ db: app.db, access: app.access, hub: app.hub });
+  const recording = createRecording({ db: app.db, access: app.access, hub: app.hub });
   const connections = new Set<LiveConnection>();
 
   app.get(
@@ -202,6 +204,10 @@ export function registerRealtime(app: FastifyInstance): RealtimeHandle {
             case "typing":
               presence.activity(identity.userId);
               typing.handle(identity.userId, frame.conversationId);
+              break;
+            case "recording":
+              presence.activity(identity.userId);
+              recording.handle(identity.userId, frame.conversationId, frame.active);
               break;
             case "read":
               presence.activity(identity.userId);

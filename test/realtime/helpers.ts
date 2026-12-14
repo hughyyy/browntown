@@ -110,6 +110,25 @@ export function createDm(db: Db, a: SeededUser, b: SeededUser): number {
   return id;
 }
 
+/** The notes-to-self conversation (`FR-44`, `D-36`): a DM with no other member. */
+export function createSelfConversation(db: Db, user: SeededUser): number {
+  const at = Date.now();
+  const conversation = db.run(
+    "INSERT INTO conversations (kind, dm_key, created_by, created_at) VALUES ('dm', ?, ?, ?)",
+    `${user.id}:${user.id}`,
+    user.id,
+    at,
+  );
+  const id = Number(conversation.lastInsertRowid);
+  db.run(
+    "INSERT INTO conversation_members (conversation_id, user_id, joined_at) VALUES (?, ?, ?)",
+    id,
+    user.id,
+    at,
+  );
+  return id;
+}
+
 export function createChannel(db: Db, creator: SeededUser, name: string): number {
   const result = db.run(
     `INSERT INTO conversations (kind, name, created_by, created_at)
