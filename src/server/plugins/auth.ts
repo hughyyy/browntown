@@ -48,6 +48,7 @@ import { ImageRejectedError, type StoredImage } from "../media/storage.js";
 import type { Hub } from "../realtime/hub.js";
 import { createSessionService } from "../sessions/service.js";
 import { deleteAvatarFiles } from "../users/avatar.js";
+import { changeHandle, changeHandleAsAdmin } from "../users/handles.js";
 import {
   DIRECTORY_RESULT_LIMIT,
   createUserService,
@@ -87,6 +88,7 @@ const idParams = z.object({ id: z.coerce.number().int().positive() });
 const codeParams = z.object({ code: z.string().min(1).max(INVITE_CODE_MAX_LENGTH) });
 const directoryQuery = z.object({ q: z.string().max(64).optional() });
 const pairingCodeParams = z.object({ code: z.string().min(1).max(100) });
+const handleBody = z.strictObject({ handle: z.string().min(1).max(64) });
 
 /** The device secret travels in a header, so it never lands in a URL or a log. */
 function pairingSecretOf(request: FastifyRequest): string | null {
@@ -294,6 +296,30 @@ const authPlugin: FastifyPluginAsync = async (app) => {
     return { user: users.toProfile(account, presenceOf(app, account.id)) };
   });
 
+  app.post("/me/onboarded", { preHandler: requireUser }, async (request, reply) => {
+    users.setOnboarded(caller(request).id);
+    return reply.code(204).send();
+  });
+
+  app.post("/me/handle", { preHandler: requireUser }, async (request, reply) => {
+    const current = caller(request);
+    const body = handleBody.parse(request.body);
+    const result = changeHandle(app.db, { userId: current.id, handle: body.handle });
+    if (!result.changed) {
+      // `retryAfter` is whole seconds, in the body for the SPA and in the
+      // standard header for anything in front of it.
+      reply.header("retry-after", result.retryAfter);
+      return reply.code(429).send({
+        error: {
+          code: "handle_cooldown",
+          message: "Handles can change once every 48 hours.",
+          retryAfter: result.retryAfter,
+        },
+      });
+    }
+    return { user: users.toProfile(result.account, presenceOf(app, result.account.id)) };
+  });
+
   app.post("/me/password", { preHandler: requireUser }, async (request, reply) => {
     const current = caller(request);
     const body = passwordBody.parse(request.body);
@@ -398,6 +424,15 @@ const authPlugin: FastifyPluginAsync = async (app) => {
     endSession(app.hub, current.id, id);
     if (id === current.sessionId) clearSessionCookie(reply, app.config);
     return reply.code(204).send();
+  });
+
+  // `FR-43`: an admin may rename any account, without the 48-hour cooldown or a
+  // reservation standing in the way. The handle still has to be free.
+  app.patch("/admin/users/:id/handle", { preHandler: requireAdmin }, async (request) => {
+    const { id } = idParams.parse(request.params);
+    const body = handleBody.parse(request.body);
+    const account = changeHandleAsAdmin(app.db, { userId: id, handle: body.handle });
+    return { user: users.toPublic(account, presenceOf(app, account.id)) };
   });
 };
 

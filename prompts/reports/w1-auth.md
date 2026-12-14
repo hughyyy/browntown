@@ -6,7 +6,7 @@
 - `auth/guard.ts` + `auth/cookie.ts` `requireUser`/`requireAdmin`, Origin check on non-GET, cookie refresh on the 5-min slide.
 - `sessions/` 256-bit token, SHA-256 stored, 30-day sliding, writes at most every 5 min (also stamps `last_seen_at`), list/revoke/revokeOthers, UA→device.
 - `users/` handle/display/status/theme rules, escaped `LIKE` search (20 cap), profile mapping, replaced-avatar file deletion.
-- `plugins/auth.ts` 15 routes; `cli/admin-create.ts` + `cli/create-admin.ts` (the path package.json names); `test/auth/` 64 tests.
+- `plugins/auth.ts` 15 routes; `cli/admin-create.ts` + `cli/create-admin.ts` (the path package.json names); `test/auth/` 76 tests.
 
 ## Routes (prefix `/api`)
 | Method | Path | Auth | Body → response |
@@ -59,7 +59,7 @@ origin_mismatch`.
 
 ## Outputs
 `npx tsc -p tsconfig.server.json --noEmit` → no output, exit 0.
-`node --import tsx --test test/auth/**` → `tests 64 / pass 64 / fail 0 / duration_ms 5364`.
+`node --import tsx --test test/auth/**` → `tests 76 / pass 76 / fail 0 / duration_ms 5471`.
 
 ```
 login wrong password   → 401 {"error":{"code":"invalid_credentials","message":"Wrong handle or password."}}
@@ -92,5 +92,25 @@ NODE_ENV=production   → set-cookie: bt_session=…; Max-Age=2592000; Path=/; H
   replace + hourly cap, ownership 404s, `maskIp` IPv4/IPv6.
 - Live: open → second device 409 → desktop `pending`, `"Safari on iPhone"`, `127.0.0.x` → approve → claim
   set `bt_session … HttpOnly` → `/api/sessions` lists `Safari on iPhone` → status `claimed` → re-claim 409.
-- **Requires a one-line fix outside my paths**: `test/foundations/migrations.test.ts:45` and `:62` assert
-  `user_version === 1`; with 002 it is 2 (confirmed failing: actual 2, expected 1). Foundations owns it.
+- The foundations migration test now derives the version from the directory (`MIGRATION_COUNT`), so the
+  extra migrations are accounted for; it passes with 001–004 present.
+
+## Delta — onboarding + handle changes (2026-12-14, FR-42 / FR-43, D-37 / D-38)
+- `004_profile_onboarding.sql`: `users.onboarded_at`, `users.handle_changed_at`, `handle_reservations`
+  (`handle` PK, `user_id` FK, `reserved_until`). Applied after 003; the set is contiguous 001–004.
+- `MeProfile.needsProfile` (`onboarded_at IS NULL`) is on every `/me`-shaped payload; `POST /me/onboarded`
+  → 204 and stamps once — a second call keeps the first timestamp.
+- `POST /me/handle {handle}` → `{user}`. Order: validate (400 `invalid_handle`) → same handle is a no-op
+  200 → 48 h cooldown (429 `handle_cooldown`, `retryAfter` in seconds in the body **and** in `Retry-After`)
+  → a live account or someone else's unexpired reservation (409 `handle_taken`). Success updates the row,
+  reserves the old handle for 72 h and clears the caller's own reservation on the name taken back, in one
+  transaction.
+- `PATCH /admin/users/:id/handle` (requireAdmin) → `{user}` (PublicUser): no cooldown, no reservation, still
+  409 on a live handle; leaves `handle_changed_at` alone and does not reserve the name given up.
+- Notes: your own reservations never block you; deactivated accounts keep their row, so their handles stay
+  unavailable; reservation rows are kept after expiry (the check compares the clock, no sweeper).
+- Tests (`onboarding.test.ts` 3, `handle.test.ts` 9): needsProfile flip + idempotent stamp, cooldown
+  body/header, reserved-409 then expiry, own-handle no-op, invalid handle, admin override including the
+  reservation and cooldown bypass and the live-handle 409, plus injected-clock boundary tests at 48 h/72 h.
+- Live: `needsProfile` true→false, `ada`→`ada_k` with a 72 h reservation row, immediate retry 429
+  (`retryAfter:172800`, `Retry-After: 172800`), admin rename 200 past the cooldown, onto `grace` 409.

@@ -28,9 +28,13 @@ export const DIRECTORY_RESULT_LIMIT = 20;
 const THEME_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/;
 
-/** A stored user plus the preferences that are not part of the shared `User`. */
+/** A stored user plus the fields the shared `User` does not carry. */
 export interface Account extends User {
   preferences: UserPreferences;
+  /** NULL until the first-run profile step is finished (`FR-42`). */
+  onboardedAt: number | null;
+  /** When the user last changed their own handle (`FR-43`); NULL if never. */
+  handleChangedAt: number | null;
 }
 
 /** What `PATCH /me` may change; absent means "leave it alone". */
@@ -47,6 +51,8 @@ export interface MeProfile extends PublicUser {
   isAdmin: boolean;
   createdAt: number;
   preferences: UserPreferences;
+  /** True until `POST /me/onboarded` has run for this account (`FR-42`). */
+  needsProfile: boolean;
 }
 
 interface UserRow {
@@ -63,6 +69,8 @@ interface UserRow {
   is_active: number;
   created_at: number;
   last_seen_at: number | null;
+  onboarded_at: number | null;
+  handle_changed_at: number | null;
 }
 
 function mapAccount(row: UserRow): Account {
@@ -77,6 +85,8 @@ function mapAccount(row: UserRow): Account {
     isActive: row.is_active === 1,
     createdAt: row.created_at,
     lastSeenAt: row.last_seen_at,
+    onboardedAt: row.onboarded_at,
+    handleChangedAt: row.handle_changed_at,
     preferences: {
       theme: row.theme ?? "",
       themeMode: row.theme_mode,
@@ -144,7 +154,7 @@ function escapeLike(value: string): string {
 }
 
 /** `better-sqlite3` throws a `SqliteError` with a `code`; read it without a cast. */
-function isUniqueViolation(error: unknown): boolean {
+export function isUniqueViolation(error: unknown): boolean {
   if (typeof error !== "object" || error === null) return false;
   const code = "code" in error ? error.code : undefined;
   if (code === "SQLITE_CONSTRAINT_UNIQUE" || code === "SQLITE_CONSTRAINT_PRIMARYKEY") return true;
@@ -170,6 +180,8 @@ export interface UserService {
   setPasswordHash(id: number, passwordHash: string): void;
   /** Activation flag; an invite for a deactivated account reactivates it. */
   setActive(id: number, active: boolean): void;
+  /** Stamps the first-run step once; a second call leaves the time alone. */
+  setOnboarded(id: number, at?: number): void;
   search(query: string, limit?: number): Account[];
   toPublic(account: Account, presence: Presence): PublicUser;
   toProfile(account: Account, presence: Presence): MeProfile;
@@ -275,6 +287,14 @@ export function createUserService(db: Db, options: { now?: () => number } = {}):
       db.run(`UPDATE users SET is_active = ? WHERE id = ?`, active ? 1 : 0, id);
     },
 
+    setOnboarded(id: number, at: number = now()): void {
+      db.run(
+        `UPDATE users SET onboarded_at = ? WHERE id = ? AND onboarded_at IS NULL`,
+        at,
+        id,
+      );
+    },
+
     search(query: string, limit = DIRECTORY_RESULT_LIMIT): Account[] {
       const term = query.trim();
       if (term === "") {
@@ -329,6 +349,7 @@ export function createUserService(db: Db, options: { now?: () => number } = {}):
         isAdmin: account.isAdmin,
         createdAt: account.createdAt,
         preferences: account.preferences,
+        needsProfile: account.onboardedAt === null,
       };
     },
   };
