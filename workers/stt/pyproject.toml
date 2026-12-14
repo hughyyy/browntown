@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "browntown-stt"
+version = "0.1.0"
+description = "faster-whisper queue consumer for BrownTown voice-note transcription (D-25, FR-21)"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "faster-whisper>=1.1.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+]
+
+[tool.setuptools]
+packages = ["stt"]
+
+[tool.pytest.ini_options]
+testpaths = ["test/stt"]
+pythonpath = ["workers/stt"]
