@@ -17,6 +17,14 @@ export const router = createRouter({
   history: createWebHistory(),
   routes: [
     { path: "/", name: "chat", component: ChatPage, meta: { requiresAuth: true } },
+    // Deep link to one conversation; the view is the chat page and CHAT-UI reads
+    // `route.params.id` (always a string). Same auth gate as `/`.
+    {
+      path: "/c/:id",
+      name: "conversation",
+      component: ChatPage,
+      meta: { requiresAuth: true },
+    },
     { path: "/login", name: "login", component: LoginPage },
     { path: "/invite/:code", name: "invite", component: InvitePage },
     { path: "/settings", name: "settings", component: SettingsPage },
