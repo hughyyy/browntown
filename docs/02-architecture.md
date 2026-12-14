@@ -27,7 +27,7 @@ every media request without signed URLs, and the edge needs a single route.
 | Element | Choice | Why |
 |---------|--------|-----|
 | Language | TypeScript, strict | One language across server and client; the workspace already runs TS everywhere |
-| Server | Node 22 LTS + Fastify + `@fastify/websocket` | Mature WebSocket and multipart plugins, no framework novelty |
+| Server | Node 24 LTS + Fastify + `@fastify/websocket` | Mature WebSocket and multipart plugins, no framework novelty; matches the workstation's v24.21.0 |
 | Database | SQLite via `better-sqlite3`, WAL, `synchronous=FULL` for message writes | Single box, single writer, ≤10 users; fsync before acknowledging a send |
 | Validation | `zod` at every boundary | Request bodies, WS frames, upload metadata |
 | Frontend | Vue 3 + Vite + Vue Router, `<script setup>`, no SSR | Same shape as `04-web-ui/ping`; the app is authenticated, so SEO is irrelevant |
