@@ -1,16 +1,11 @@
 <script setup lang="ts">
-import { RouterLink } from "vue-router";
+/**
+ * The app home. The chat surface owns its own shell, so this page is only the
+ * one-line mount CHAT-UI was asked to leave here.
+ */
+import ChatRoot from "../chat/ChatRoot.vue";
 </script>
 
 <template>
-  <main class="page">
-    <h1>BrownTown</h1>
-    <p class="note">
-      The conversation surface arrives with the CHAT-UI stream: list, message pane and details
-      pane per FR-32.
-    </p>
-    <nav>
-      <RouterLink to="/settings">Settings</RouterLink>
-    </nav>
-  </main>
+  <ChatRoot />
 </template>

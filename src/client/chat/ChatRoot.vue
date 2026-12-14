@@ -1,0 +1,557 @@
+<script setup lang="ts">
+/**
+ * The chat surface's root: the shell's three panes filled with the conversation
+ * list and directory, the thread, the details column and the composer, plus the
+ * overlays (search, image viewer, group dialog, reaction picker, profile card)
+ * and the realtime lifecycle.
+ *
+ * `/` and `/c/<id>` both open a conversation: the query form is authoritative
+ * after the first paint, the path form is captured before the router rewrites it
+ * (see `url.ts`), and the last opened conversation is remembered per device.
+ */
+import { computed, onBeforeUnmount, onMounted, provide, ref, watch } from "vue";
+import { RouterLink, useRoute, useRouter } from "vue-router";
+import type { PublicUser } from "../../shared/types";
+import { request } from "../api";
+import DirectoryPanel from "../directory/DirectoryPanel.vue";
+import ProfileCard from "../directory/ProfileCard.vue";
+import AppShell from "../layout/AppShell.vue";
+import type { ShellApi } from "../layout/shell";
+import { useSession } from "../session";
+import Avatar from "../ui/Avatar.vue";
+import { announce } from "../ui/status";
+import Composer from "./Composer.vue";
+import ConversationDetails from "./ConversationDetails.vue";
+import ConversationHeader from "./ConversationHeader.vue";
+import ConversationList from "./ConversationList.vue";
+import DialogShell from "./DialogShell.vue";
+import EmojiPicker from "./EmojiPicker.vue";
+import ImageViewer, { type ViewerItem } from "./ImageViewer.vue";
+import MessageList from "./MessageList.vue";
+import NewGroupDialog from "./NewGroupDialog.vue";
+import SearchOverlay from "./SearchOverlay.vue";
+import ShellBridge from "./ShellBridge.vue";
+import { VIEWER_OPEN } from "./viewer-context";
+import { connectionState, startRealtime, stopRealtime } from "./realtime";
+import { parseConversationQuery, takeInitialConversationId } from "./url";
+import { conversationTitle } from "./present";
+import { useChat } from "./store";
+import type { ConversationSummary } from "./types";
+
+const LAST_CONVERSATION_KEY = "browntown.last-conversation";
+
+const chat = useChat();
+const session = useSession();
+const route = useRoute();
+const router = useRouter();
+
+const { me, status, error, signedIn, load } = session;
+
+const shell = ref<ShellApi | null>(null);
+const currentSummary = chat.currentSummary;
+const conversationError = chat.conversationError;
+const loadingConversation = chat.loadingConversation;
+const title = computed(() =>
+  currentSummary.value === null ? "" : conversationTitle(currentSummary.value, chat.meId()),
+);
+
+const searchOpen = ref(false);
+const viewer = ref<{ items: ViewerItem[]; index: number } | null>(null);
+const reactionTarget = ref<number | null>(null);
+const groupDialog = ref<{ prefill: number[] } | null>(null);
+const profileUser = ref<PublicUser | null>(null);
+
+provide(
+  VIEWER_OPEN,
+  computed(() => viewer.value !== null),
+);
+
+const connectionLabel = computed(() => {
+  if (connectionState.value === "connecting") return "Connecting to BrownTown…";
+  if (connectionState.value === "offline") return "Offline. Reconnecting…";
+  return "Reconnecting… messages will catch up.";
+});
+
+function readLastConversation(): number | null {
+  try {
+    const raw = localStorage.getItem(LAST_CONVERSATION_KEY);
+    if (raw === null) return null;
+    const id = Number(raw);
+    return Number.isInteger(id) && id > 0 ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+function rememberConversation(id: number): void {
+  try {
+    localStorage.setItem(LAST_CONVERSATION_KEY, String(id));
+  } catch {
+    // The device simply forgets; nothing else depends on it.
+  }
+}
+
+function writeQuery(id: number, mode: "push" | "replace"): void {
+  if (parseConversationQuery(route.query.c) === id) return;
+  const target = { path: "/", query: { ...route.query, c: String(id) } };
+  if (mode === "push") void router.push(target);
+  else void router.replace(target);
+}
+
+function clearQuery(): void {
+  if (route.query.c === undefined) return;
+  const query = { ...route.query };
+  delete query.c;
+  void router.replace({ path: "/", query });
+}
+
+/** Opens a conversation, remembers it, and brings the thread pane forward. */
+async function openById(id: number, mode: "push" | "replace" | "none"): Promise<void> {
+  await chat.openConversation(id);
+  if (chat.currentId.value !== id) return;
+  rememberConversation(id);
+  const shellApi = shell.value;
+  if (shellApi?.narrow) shellApi.show("thread");
+  if (mode !== "none") writeQuery(id, mode);
+}
+
+function onOpen(id: number): void {
+  void openById(id, "push");
+}
+
+async function openDm(user: PublicUser): Promise<void> {
+  try {
+    const summary = await chat.openDm(user.id);
+    await openById(summary.id, "push");
+  } catch (cause) {
+    announce(cause instanceof Error ? cause.message : "That conversation couldn't open.");
+  }
+}
+
+function onDirectoryMessage(user: PublicUser): void {
+  if (user.id === chat.meId()) {
+    announce("That's you.");
+    return;
+  }
+  void openDm(user);
+}
+
+function onAddToGroup(user: PublicUser): void {
+  groupDialog.value = { prefill: [user.id] };
+}
+
+function onProfileMessage(user: PublicUser): void {
+  profileUser.value = null;
+  void openDm(user);
+}
+
+function onProfileAddToGroup(user: PublicUser): void {
+  profileUser.value = null;
+  groupDialog.value = { prefill: [user.id] };
+}
+
+async function onGroupCreated(summary: ConversationSummary): Promise<void> {
+  groupDialog.value = null;
+  await openById(summary.id, "push");
+}
+
+let profileController: AbortController | null = null;
+
+async function openProfile(userId: number): Promise<void> {
+  profileController?.abort();
+  const own = new AbortController();
+  profileController = own;
+  try {
+    const answer = await request<{ user: PublicUser }>(`/api/users/${userId}`, {
+      signal: own.signal,
+    });
+    profileUser.value = answer.user;
+  } catch {
+    announce("That profile couldn't load.");
+  }
+}
+
+function onSearchJump(conversationId: number, messageId: number): void {
+  searchOpen.value = false;
+  void (async () => {
+    await openById(conversationId, "push");
+    await chat.focusMessage(conversationId, messageId);
+  })();
+}
+
+function onOpenImage(items: ViewerItem[], index: number): void {
+  viewer.value = { items, index };
+}
+
+function onOpenPicker(messageId: number): void {
+  reactionTarget.value = messageId;
+}
+
+function pickReaction(emoji: string): void {
+  const messageId = reactionTarget.value;
+  reactionTarget.value = null;
+  if (messageId !== null) void chat.toggleReaction(messageId, emoji);
+}
+
+function onRevoked(): void {
+  announce("Your session was ended. Sign in again.");
+  stopRealtime();
+  session.clear();
+  void router.replace({ name: "login", query: { next: "/", reason: "session_revoked" } });
+}
+
+function onGlobalKeydown(event: KeyboardEvent): void {
+  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+    event.preventDefault();
+    searchOpen.value = true;
+  }
+}
+
+async function openInitial(): Promise<void> {
+  const initial = takeInitialConversationId();
+  const fromQuery = parseConversationQuery(route.query.c);
+  const remembered = readLastConversation();
+  const candidates = [initial, fromQuery, remembered].filter(
+    (id): id is number => id !== null && chat.conversationOf(id) !== undefined,
+  );
+  const target = candidates[0];
+  if (target === undefined) {
+    if (initial !== null || fromQuery !== null) {
+      announce("That conversation isn't available to you.");
+      clearQuery();
+    }
+    return;
+  }
+  await openById(target, "replace");
+}
+
+watch(
+  () => route.query.c,
+  (raw) => {
+    const id = parseConversationQuery(raw);
+    if (id === null || id === chat.currentId.value) return;
+    void openById(id, "none");
+  },
+);
+
+onMounted(async () => {
+  window.addEventListener("keydown", onGlobalKeydown);
+  await chat.init();
+  startRealtime({
+    onOpen: (reconnected) => chat.onRealtimeOpen(reconnected),
+    onFrame: (frame) => chat.applyFrame(frame),
+    onRevoked,
+    onDropped: () => chat.onRealtimeDropped(),
+  });
+  await openInitial();
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener("keydown", onGlobalKeydown);
+  profileController?.abort();
+  stopRealtime();
+});
+</script>
+
+<template>
+  <AppShell>
+    <template #nav>
+      <div class="chat-nav">
+        <header class="chat-nav__head">
+          <h1 class="chat-nav__title">BrownTown</h1>
+
+          <RouterLink v-if="signedIn && me" class="chat-nav__account" to="/settings">
+            <Avatar :url="me.user.avatarUrl" :name="me.user.displayName" :size="28" />
+            <span class="chat-nav__account-name">{{ me.user.displayName }}</span>
+          </RouterLink>
+          <RouterLink v-else-if="!error" class="chat-nav__account" to="/login">Sign in</RouterLink>
+        </header>
+
+        <p v-if="status === 'error'" class="chat-nav__error">
+          {{ error ?? "Can't reach the server." }}
+          <button type="button" class="button button--quiet" @click="load({ force: true })">Retry</button>
+        </p>
+
+        <ConversationList :current-id="currentSummary?.id ?? null" @open="onOpen" @new-group="groupDialog = { prefill: [] }" />
+
+        <button type="button" class="chat-nav__search" @click="searchOpen = true">
+          Search messages
+          <kbd>⌘K</kbd>
+        </button>
+
+        <DirectoryPanel @message="onDirectoryMessage" @add-to-group="onAddToGroup" />
+      </div>
+    </template>
+
+    <ShellBridge @ready="shell = $event" />
+
+    <div v-if="connectionState !== 'open'" class="conn-toast" role="status">
+      {{ connectionLabel }}
+    </div>
+
+    <section v-if="currentSummary !== null" class="thread" aria-labelledby="thread-title">
+      <ConversationHeader :summary="currentSummary" @search="searchOpen = true" />
+
+      <p v-if="conversationError" class="thread__error" role="alert">
+        {{ conversationError }}
+        <button type="button" class="button button--quiet" @click="chat.openConversation(currentSummary.id)">
+          Retry
+        </button>
+      </p>
+
+      <p
+        v-else-if="loadingConversation && (chat.messages[currentSummary.id] ?? []).length === 0"
+        class="thread__status muted"
+        role="status"
+      >
+        Loading messages…
+      </p>
+
+      <MessageList
+        :conversation-id="currentSummary.id"
+        :me-id="chat.meId()"
+        :am-admin="chat.amAdmin()"
+        :title="title"
+        @open-image="onOpenImage"
+        @profile="openProfile"
+        @open-picker="onOpenPicker"
+      />
+    </section>
+
+    <section v-else class="chat-empty" aria-labelledby="chat-empty-heading">
+      <p v-if="conversationError" class="thread__error" role="alert">{{ conversationError }}</p>
+      <h2 id="chat-empty-heading" class="chat-empty__title">Select a conversation</h2>
+      <p class="muted">Pick a conversation or a person on the left to read and reply.</p>
+      <p class="muted chat-empty__hint">Search everything with <kbd>⌘K</kbd>.</p>
+    </section>
+
+    <template v-if="currentSummary !== null" #composer>
+      <Composer :summary="currentSummary" :title="title" />
+    </template>
+
+    <template #aside>
+      <ConversationDetails v-if="currentSummary !== null" :summary="currentSummary" />
+      <div v-else class="chat-aside">
+        <h2 class="chat-aside__heading">Details</h2>
+        <p class="muted">Conversation details appear here.</p>
+      </div>
+    </template>
+  </AppShell>
+
+  <SearchOverlay v-if="searchOpen" @close="searchOpen = false" @jump="onSearchJump" />
+
+  <ImageViewer
+    v-if="viewer !== null"
+    :items="viewer.items"
+    :start-index="viewer.index"
+    @close="viewer = null"
+  />
+
+  <NewGroupDialog
+    v-if="groupDialog !== null"
+    :initial-member-ids="groupDialog.prefill"
+    @close="groupDialog = null"
+    @created="onGroupCreated"
+  />
+
+  <DialogShell v-if="reactionTarget !== null" labelledby="reaction-heading" @close="reactionTarget = null">
+    <div class="reaction-picker">
+      <h2 id="reaction-heading" class="reaction-picker__title">Add a reaction</h2>
+      <EmojiPicker @select="pickReaction" @close="reactionTarget = null" />
+    </div>
+  </DialogShell>
+
+  <ProfileCard
+    v-if="profileUser !== null"
+    :user="profileUser"
+    @close="profileUser = null"
+    @message="onProfileMessage"
+    @add-to-group="onProfileAddToGroup"
+  />
+</template>
+
+<style scoped>
+.chat-nav {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+.chat-nav__head {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 16px 12px;
+}
+
+.chat-nav__title {
+  font-size: var(--fs-20);
+}
+
+.chat-nav__account {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  max-width: 160px;
+  color: var(--text);
+  font-size: var(--fs-14);
+  text-decoration: none;
+}
+
+.chat-nav__account:hover .chat-nav__account-name {
+  text-decoration: underline;
+}
+
+.chat-nav__account-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-nav__error {
+  margin: 0 12px 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--warn);
+  border-radius: var(--radius-md);
+  background: var(--warn-soft);
+  font-size: var(--fs-13);
+}
+
+.chat-nav__search {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  margin: 12px 12px 0;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-13);
+  text-align: left;
+  cursor: pointer;
+}
+
+.chat-nav__search:hover {
+  color: var(--text);
+}
+
+.chat-nav__search kbd {
+  padding: 1px 5px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-1);
+  font-size: var(--fs-11);
+  color: var(--text-2);
+}
+
+.conn-toast {
+  position: fixed;
+  bottom: calc(96px + env(safe-area-inset-bottom));
+  left: 50%;
+  z-index: 45;
+  padding: 6px 14px;
+  border: 1px solid var(--warn);
+  border-radius: var(--radius-pill);
+  background: var(--warn-soft);
+  color: var(--text);
+  font-size: var(--fs-12);
+  font-weight: var(--fw-600);
+  box-shadow: var(--shadow-modal);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.thread {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.thread__error {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--err);
+  border-radius: var(--radius-md);
+  background: var(--err-soft);
+  font-size: var(--fs-13);
+}
+
+.thread__status {
+  padding: 16px;
+  font-size: var(--fs-13);
+}
+
+.chat-empty {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  min-height: 100%;
+  padding: 48px 24px;
+  text-align: center;
+}
+
+.chat-empty__title {
+  font-size: var(--fs-20);
+}
+
+.chat-empty__hint {
+  font-size: var(--fs-13);
+}
+
+.chat-empty kbd {
+  padding: 1px 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-1);
+  font-size: var(--fs-12);
+}
+
+.chat-aside {
+  padding: 16px;
+}
+
+.chat-aside__heading {
+  margin-bottom: 8px;
+  font-size: var(--fs-13);
+  font-weight: var(--fw-600);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-2);
+}
+
+.reaction-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+}
+
+.reaction-picker__title {
+  font-size: var(--fs-16);
+}
+
+.reaction-picker :deep(.emoji-picker) {
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+  max-height: 360px;
+}
+
+@media (max-width: 899.98px) {
+  .conn-toast {
+    bottom: calc(88px + env(safe-area-inset-bottom));
+    max-width: calc(100vw - 32px);
+    text-align: center;
+  }
+}
+</style>
