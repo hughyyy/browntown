@@ -41,6 +41,7 @@ export interface ConversationShape {
   id: number;
   kind: string;
   name: string | null;
+  isSelf: boolean;
   avatarUrl: string | null;
   joined: boolean;
   role: string | null;
@@ -50,7 +51,13 @@ export interface ConversationShape {
   unreadMentions: number;
   lastMessage: { id: number; body: string; attachmentKinds: string[] } | null;
   members: { id: number; role: string }[];
-  peer: { id: number } | null;
+  peer: {
+    id: number;
+    handle: string;
+    displayName: string;
+    presence: string;
+    avatarUrl: string | null;
+  } | null;
 }
 
 export interface MessageShape {

@@ -93,6 +93,8 @@ export interface ConversationPreviewView {
 export interface ConversationSummaryView {
   id: number;
   kind: ConversationKind;
+  /** Notes-to-self: the client hides typing and recording affordances. */
+  isSelf: boolean;
   name: string | null;
   /** `/api/conversations/<id>/avatar` when one is set, else null. */
   avatarUrl: string | null;
@@ -173,6 +175,8 @@ export interface ConversationService {
   /** `assertMember` plus "opening a channel" (`D-29`): creates the member row once. */
   openForRead(conversationId: number, userId: UserId): ConversationContext;
   createGroup(creatorId: UserId, input: CreateGroupInput): ConversationSummaryView;
+  /** The caller's notes-to-self conversation, created on first use (`D-36`). */
+  ensureSelfConversation(userId: UserId): ConversationSummaryView;
   getOrCreateDm(a: UserId, b: UserId): ConversationSummaryView;
   createChannel(adminId: UserId, input: CreateChannelInput): ConversationSummaryView;
   update(actorId: UserId, conversationId: number, input: UpdateConversationInput): ConversationSummaryView;
@@ -543,6 +547,21 @@ export function createConversationService(options: ConversationServiceOptions): 
       }
     }
 
+    // Notes-to-self: the "peer" is the owner, so the client can show a profile
+    // header without a second lookup.
+    for (const row of rows) {
+      if (row.kind !== "self") continue;
+      const owner = membersByConversation.get(row.id)?.find((member) => member.id === userId);
+      if (owner === undefined) continue;
+      peers.set(row.id, {
+        id: owner.id,
+        handle: owner.handle,
+        displayName: owner.displayName,
+        avatarUrl: owner.avatarUrl,
+        presence: hub.isOnline(owner.id) ? "online" : "offline",
+      });
+    }
+
     const lastMessages = new Map(lastMessageRows.map((row) => [row.conversation_id, row]));
     return rows.map((row) => {
       const lastMessage = lastMessages.get(row.id);
@@ -559,6 +578,7 @@ export function createConversationService(options: ConversationServiceOptions): 
       return {
         id: row.id,
         kind: row.kind,
+        isSelf: row.kind === "self",
         name: row.name,
         avatarUrl: conversationAvatarUrl(row.id, row.avatar_key),
         postPolicy: row.post_policy,
@@ -597,6 +617,8 @@ export function createConversationService(options: ConversationServiceOptions): 
   }
 
   function listForUser(userId: UserId): ConversationSummaryView[] {
+    // The notes-to-self entry always exists, so the list can pin it first.
+    selfConversationId(userId);
     const rows = db.all<SummaryRow>(
       `SELECT c.id, c.kind, c.name, c.avatar_key, c.post_policy, c.is_archived,
               c.created_by, c.created_at, c.dm_key, cm.role AS actor_role
@@ -608,7 +630,10 @@ export function createConversationService(options: ConversationServiceOptions): 
       userId,
     );
     return summariesFor(userId, rows).sort(
-      (a, b) => b.lastActivityAt - a.lastActivityAt || b.id - a.id,
+      (a, b) =>
+        (a.isSelf ? 0 : 1) - (b.isSelf ? 0 : 1) ||
+        b.lastActivityAt - a.lastActivityAt ||
+        b.id - a.id,
     );
   }
 
@@ -630,6 +655,42 @@ export function createConversationService(options: ConversationServiceOptions): 
     );
     // summariesFor preserves row order, so the directory stays alphabetical.
     return summariesFor(userId, rows);
+  }
+
+  function selfConversationId(userId: UserId): number {
+    assertActiveUser(userId, "Unknown user");
+    const createdAt = clock();
+    return db.transaction(() => {
+      // The partial unique index on `(created_by) WHERE kind = 'self'` makes the
+      // duplicate a no-op even when two requests race.
+      db.run(
+        `INSERT OR IGNORE INTO conversations
+           (kind, name, avatar_key, post_policy, is_archived, dm_key, created_by, created_at)
+         VALUES ('self', NULL, NULL, 'everyone', 0, NULL, ?, ?)`,
+        userId,
+        createdAt,
+      );
+      const row = db.get<{ id: number }>(
+        `SELECT id FROM conversations WHERE kind = 'self' AND created_by = ?`,
+        userId,
+      );
+      if (row === undefined) {
+        throw new AppError("internal", "Notes-to-self conversation could not be created", 500);
+      }
+      db.run(
+        `INSERT OR IGNORE INTO conversation_members
+           (conversation_id, user_id, role, joined_at)
+         VALUES (?, ?, 'owner', ?)`,
+        row.id,
+        userId,
+        createdAt,
+      );
+      return row.id;
+    });
+  }
+
+  function ensureSelfConversation(userId: UserId): ConversationSummaryView {
+    return getForUser(userId, selfConversationId(userId));
   }
 
   function createGroup(creatorId: UserId, input: CreateGroupInput): ConversationSummaryView {
@@ -767,6 +828,9 @@ export function createConversationService(options: ConversationServiceOptions): 
     if (input.name === undefined && input.avatarKey === undefined) {
       throw new AppError("validation", "No change requested", 400);
     }
+    if (kind === "self") {
+      throw new AppError("not_supported", "Notes to self has no name or avatar", 400);
+    }
     if (kind === "dm") throw forbidden("A DM cannot be renamed");
     if (kind === "group" && context.membership?.role !== "owner") {
       throw forbidden("Only a group owner can change the group");
@@ -797,6 +861,9 @@ export function createConversationService(options: ConversationServiceOptions): 
     input: SetMembersInput,
   ): ConversationSummaryView {
     const context = assertMember(conversationId, actorId);
+    if (context.conversation.kind === "self") {
+      throw new AppError("not_supported", "Notes to self has no membership to change", 400);
+    }
     if (context.conversation.kind !== "group") {
       throw forbidden("Membership is only managed for groups");
     }
@@ -876,6 +943,9 @@ export function createConversationService(options: ConversationServiceOptions): 
   ): Promise<LeaveResult> {
     const context = assertMember(conversationId, userId);
     const { kind } = context.conversation;
+    if (kind === "self") {
+      throw new AppError("not_supported", "Notes to self cannot be left", 400);
+    }
     if (kind === "dm") {
       throw new AppError("cannot_leave_dm", "A DM cannot be left", 400);
     }
@@ -1029,7 +1099,7 @@ export function createConversationService(options: ConversationServiceOptions): 
       conversationId,
     );
     if (conversation === undefined) throw new AppError("not_found", "Not found", 404);
-    if (conversation.kind === "dm") {
+    if (conversation.kind === "dm" || conversation.kind === "self") {
       throw new AppError("not_supported", "Ownership applies to groups and channels", 400);
     }
     const member = db.get<{ ok: number }>(
@@ -1075,6 +1145,9 @@ export function createConversationService(options: ConversationServiceOptions): 
 
   function assertCanSetAvatar(context: ConversationContext): void {
     const { kind } = context.conversation;
+    if (kind === "self") {
+      throw new AppError("not_supported", "Notes to self has no avatar", 400);
+    }
     if (kind === "dm") throw forbidden("A DM has no avatar");
     if (kind === "group" && context.membership?.role !== "owner") {
       throw forbidden("Only a group owner can change the avatar");
@@ -1134,6 +1207,7 @@ export function createConversationService(options: ConversationServiceOptions): 
     assertMember,
     openForRead,
     createGroup,
+    ensureSelfConversation,
     getOrCreateDm,
     createChannel,
     update,

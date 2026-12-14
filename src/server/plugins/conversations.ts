@@ -4,7 +4,8 @@
  *
  * Implements: FR-10 … FR-16, FR-23 … FR-25, FR-27 … FR-31, FR-40, NFR-3.
  * Registered with prefix `/api`; routes:
- *   GET    /conversations                  POST /conversations
+ *   GET    /conversations                  GET  /conversations/self
+ *   POST   /conversations
  *   PATCH  /conversations/:id              POST /conversations/:id/leave
  *   POST   /conversations/:id/avatar        GET  /conversations/:id/avatar
  *   GET    /conversations/:id/messages
@@ -166,6 +167,11 @@ const conversationsPlugin: FastifyPluginAsync = async (app) => {
             })
           : conversations.getOrCreateDm(userId, body.userId);
     return reply.code(201).send({ conversation });
+  });
+
+  app.get("/conversations/self", async (request) => {
+    const { id: userId } = caller(request);
+    return { conversation: conversations.ensureSelfConversation(userId) };
   });
 
   app.patch<{ Params: { id: string }; Body: unknown }>(
