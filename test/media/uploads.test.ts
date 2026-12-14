@@ -9,6 +9,7 @@ import test from "node:test";
 import type { Db } from "../../src/server/db.js";
 import {
   createHarness,
+  durationlessWebmAudio,
   multipartBody,
   png,
   TINY_GIF,
@@ -176,6 +177,39 @@ test("a voice note is transcoded to Opus and queued for transcription", async (t
   assert.equal(transcription?.status, "pending");
   assert.equal(transcription?.attempts, 0);
   assert.deepEqual(readdirSync(join(h.dir, "tmp")), [], "the raw upload is deleted");
+});
+
+test("a durationless MediaRecorder WebM takes its duration from the audio packets", async (t) => {
+  const h = await createHarness();
+  t.after(() => h.close());
+  const alice = h.user("alice");
+
+  // `durationlessWebmAudio` fails the fixture check if ffprobe reports a
+  // container duration, so this test really exercises the packet fallback.
+  const response = await h.upload(alice, {
+    kind: "voice",
+    data: durationlessWebmAudio(h.dir, 3),
+    filename: "note.webm",
+    contentType: "audio/webm",
+  });
+  assert.equal(response.statusCode, 201, response.body);
+  const body = response.json();
+  assert.equal(body.kind, "voice");
+  assert.equal(body.mime, "audio/ogg");
+  assert.ok(
+    body.durationMs >= 2_900 && body.durationMs <= 3_200,
+    `durationMs is sane for a 3 s note (${body.durationMs})`,
+  );
+  assert.equal(attachmentRow(h.db, body.id).duration_ms, body.durationMs);
+  assert.equal(
+    h.db.get<{ status: string }>(
+      `SELECT status FROM transcriptions WHERE attachment_id = ?`,
+      body.id,
+    )?.status,
+    "pending",
+    "a durationless note is still queued",
+  );
+  assert.deepEqual(readdirSync(join(h.dir, "tmp")), [], "temp files are cleaned up");
 });
 
 test("a voice note longer than ten minutes is refused", async (t) => {

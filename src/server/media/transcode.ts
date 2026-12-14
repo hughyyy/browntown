@@ -20,6 +20,8 @@ const TRANSCODE_CONCURRENCY = 2;
 /** Enough stderr for the cause, small enough to log. */
 const STDERR_LIMIT = 8_192;
 const STDOUT_LIMIT = 256 * 1_024;
+/** `packet=` lines for a 25 MB upload; a partial read would be a wrong duration. */
+const PACKET_STDOUT_LIMIT = 16 * 1_024 * 1_024;
 
 export type TranscodeErrorKind = "unavailable" | "timeout" | "failed";
 
@@ -36,7 +38,11 @@ export class TranscodeError extends Error {
 
 /** What the probe found in an uploaded audio file. */
 export interface AudioFacts {
-  /** Rounded to whole milliseconds; 0 when the container declares none. */
+  /**
+   * Whole milliseconds. The container's duration when it has one, else the
+   * stream's, else the end of the last packet (a MediaRecorder WebM has
+   * neither). 0 only when there is no audio stream at all.
+   */
   durationMs: number;
   codecs: string[];
   hasAudio: boolean;
@@ -85,6 +91,7 @@ function runTool(
   command: string,
   args: string[],
   timeoutMs: number,
+  maxStdout: number = STDOUT_LIMIT,
 ): Promise<ToolResult> {
   return new Promise<ToolResult>((resolve, reject) => {
     let child: ChildProcess;
@@ -99,6 +106,7 @@ function runTool(
     const stderr: Buffer[] = [];
     let stdoutBytes = 0;
     let stderrBytes = 0;
+    let overflow = false;
     let settled = false;
 
     const finish = (error: TranscodeError | null, result?: ToolResult): void => {
@@ -121,7 +129,13 @@ function runTool(
 
     child.stdout?.on("data", (chunk: Buffer) => {
       stdoutBytes += chunk.length;
-      if (stdoutBytes <= STDOUT_LIMIT) stdout.push(chunk);
+      if (stdoutBytes > maxStdout) {
+        // A partial answer here would be a wrong duration, so it is an error.
+        overflow = true;
+        child.kill("SIGKILL");
+        return;
+      }
+      stdout.push(chunk);
     });
     child.stderr?.on("data", (chunk: Buffer) => {
       stderrBytes += chunk.length;
@@ -133,6 +147,12 @@ function runTool(
     });
 
     child.on("close", (code, signal) => {
+      if (overflow) {
+        finish(
+          new TranscodeError("failed", `${command} produced more output than the limit allows`),
+        );
+        return;
+      }
       if (code === 0) {
         finish(null, { stdout: Buffer.concat(stdout).toString("utf8") });
         return;
@@ -149,8 +169,18 @@ function runTool(
 }
 
 interface FfprobeOutput {
-  streams?: Array<{ codec_name?: unknown; codec_type?: unknown }>;
+  streams?: Array<{ codec_name?: unknown; codec_type?: unknown; duration?: unknown }>;
   format?: { duration?: unknown };
+}
+
+/** ffprobe writes `"N/A"` for "no duration", which is not a number. */
+function seconds(value: unknown): number {
+  if (typeof value === "number") return Number.isFinite(value) ? value : 0;
+  if (typeof value === "string") {
+    const parsed = Number.parseFloat(value);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+  return 0;
 }
 
 export function createTranscoder(options: TranscoderOptions = {}): Transcoder {
@@ -158,6 +188,44 @@ export function createTranscoder(options: TranscoderOptions = {}): Transcoder {
   const ffprobePath = options.ffprobePath ?? "ffprobe";
   const ffmpegPath = options.ffmpegPath ?? "ffmpeg";
   const limit = createLimiter(options.concurrency ?? TRANSCODE_CONCURRENCY);
+
+  /**
+   * A MediaRecorder WebM is streamed (`-live 1`): neither the container nor the
+   * stream carries a duration. The audio timeline is then the end of the last
+   * packet, read from `pts_time` + `duration_time` for `a:0`.
+   */
+  const measurePackets = async (inputPath: string): Promise<number> => {
+    const result = await runTool(
+      ffprobePath,
+      [
+        "-v",
+        "error",
+        "-select_streams",
+        "a:0",
+        "-show_entries",
+        "packet=pts_time,duration_time",
+        "-of",
+        "csv=p=0",
+        inputPath,
+      ],
+      timeoutMs,
+      PACKET_STDOUT_LIMIT,
+    );
+    let end = 0;
+    for (const line of result.stdout.split("\n")) {
+      if (line.length === 0) continue;
+      const [ptsRaw = "", durationRaw = ""] = line.split(",");
+      const pts = Number.parseFloat(ptsRaw);
+      if (!Number.isFinite(pts)) continue;
+      const duration = Number.parseFloat(durationRaw);
+      const packetEnd = pts + (Number.isFinite(duration) ? duration : 0);
+      if (packetEnd > end) end = packetEnd;
+    }
+    if (end <= 0) {
+      throw new TranscodeError("failed", "The audio stream has no measurable duration");
+    }
+    return Math.round(end * 1000);
+  };
 
   return {
     probe(inputPath: string): Promise<AudioFacts> {
@@ -167,8 +235,10 @@ export function createTranscoder(options: TranscoderOptions = {}): Transcoder {
           [
             "-v",
             "error",
+            "-select_streams",
+            "a:0",
             "-show_entries",
-            "stream=codec_name,codec_type",
+            "stream=codec_name,codec_type,duration",
             "-show_entries",
             "format=duration",
             "-of",
@@ -183,17 +253,22 @@ export function createTranscoder(options: TranscoderOptions = {}): Transcoder {
         } catch {
           throw new TranscodeError("failed", "ffprobe returned output that is not JSON");
         }
-        const streams = parsed.streams ?? [];
-        const codecs = streams
-          .filter((stream) => stream.codec_type === "audio")
-          .map((stream) => (typeof stream.codec_name === "string" ? stream.codec_name : "unknown"));
-        const rawDuration = parsed.format?.duration;
-        const seconds = typeof rawDuration === "string" ? Number.parseFloat(rawDuration) : Number.NaN;
-        return {
-          durationMs: Number.isFinite(seconds) && seconds > 0 ? Math.round(seconds * 1000) : 0,
-          codecs,
-          hasAudio: codecs.length > 0,
-        };
+        const audio = (parsed.streams ?? []).filter((stream) => stream.codec_type === "audio");
+        const codecs = audio.map((stream) =>
+          typeof stream.codec_name === "string" ? stream.codec_name : "unknown",
+        );
+        if (codecs.length === 0) return { durationMs: 0, codecs, hasAudio: false };
+
+        // The container is authoritative when it knows; otherwise the stream.
+        const containerSeconds = seconds(parsed.format?.duration);
+        const streamSeconds = seconds(audio[0]?.duration);
+        const declared = containerSeconds > 0 ? containerSeconds : streamSeconds;
+        if (declared > 0) {
+          return { durationMs: Math.round(declared * 1000), codecs, hasAudio: true };
+        }
+
+        const durationMs = await measurePackets(inputPath);
+        return { durationMs, codecs, hasAudio: true };
       });
     },
 

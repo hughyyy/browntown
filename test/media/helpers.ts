@@ -111,6 +111,53 @@ export function webmAudio(dir: string, seconds: number): Buffer {
   return readFileSync(path);
 }
 
+/**
+ * A streamed WebM (`-f webm -live 1`): no container duration, no stream
+ * duration — exactly what `MediaRecorder` hands the server. The fixture checks
+ * itself, so a test that relies on the packet fallback cannot silently pass
+ * against a normal WebM.
+ */
+export function durationlessWebmAudio(dir: string, seconds: number): Buffer {
+  const path = join(dir, `fixture-live-${randomUUID()}.webm`);
+  execFileSync("ffmpeg", [
+    "-v",
+    "error",
+    "-y",
+    "-f",
+    "lavfi",
+    "-i",
+    `sine=frequency=440:sample_rate=48000:duration=${seconds}`,
+    "-ac",
+    "1",
+    "-c:a",
+    "libopus",
+    "-b:a",
+    "32k",
+    "-f",
+    "webm",
+    "-live",
+    "1",
+    path,
+  ]);
+  const parsed = JSON.parse(
+    execFileSync("ffprobe", [
+      "-v",
+      "error",
+      "-show_entries",
+      "format=duration",
+      "-of",
+      "json",
+      path,
+    ]).toString("utf8"),
+  ) as { format?: { duration?: unknown } };
+  if (parsed.format?.duration !== undefined) {
+    throw new Error(
+      `fixture is not durationless: container reports ${String(parsed.format.duration)}`,
+    );
+  }
+  return readFileSync(path);
+}
+
 /** Builds a one-file multipart body; `kind` is a field, never a filename. */
 export function multipartBody(input: UploadInput): { body: Buffer; contentType: string } {
   const boundary = `----browntown${randomUUID().replace(/-/g, "")}`;

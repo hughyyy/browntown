@@ -1,43 +1,62 @@
 /**
- * Owner: MEDIA — `src/server/gifs/**`.
+ * Owner: MEDIA — the client configuration the GIF picker needs.
  *
- * Implements: FR-18, `D-27` (Klipy behind a `GifProvider` adapter; the key
- * stays server-side in `KLIPY_API_KEY`, never in a response).
- * Registered with prefix `/api`:
- *   GET /gifs/search?q=&cursor=
+ * `D-27` changed (owner): the picker calls Klipy from the browser, so the server
+ * no longer proxies search and no longer keeps the key back. This file used to
+ * serve `GET /api/gifs/search`; it now serves:
  *
- * An empty `q` returns Klipy's trending page, which is what the composer shows
- * before anything is typed. Authentication is AUTH's guard, as everywhere else
- * under `/api`.
+ *   GET /api/config → {gifs: {provider, apiKey, baseUrl, imageHosts}, version}
+ *
+ * The key is public by design (`KLIPY_API_KEY` ships to the client), so the route
+ * needs no session — the composer is reachable before a socket is open and the
+ * login page can prefetch it. It is still rate-limited per caller, because it
+ * hands out a third-party credential. Without a key it answers 200 with
+ * `apiKey: null`, which is the client's signal to hide the GIF tab; it never 503s.
+ *
+ * `app.ts` registers this module as `gifsPlugin` under `/api`. That name is a
+ * registration detail (only `app.ts`, which this stream may not edit, could
+ * rename it); the file now carries no GIF search logic.
  */
 import type { FastifyPluginAsync } from "fastify";
-import { z } from "zod";
-import { originGuard, requireUser } from "../auth/guard.js";
-import { createKlipyProvider } from "../gifs/provider.js";
 import { rateLimitKey } from "../media/viewer.js";
 
-const gifsQuery = z.object({
-  q: z.string().trim().max(100).optional(),
-  cursor: z.string().trim().max(200).optional(),
-});
+/** What the browser must know to call the provider itself. */
+export interface ClientConfig {
+  gifs: {
+    provider: "klipy";
+    /** `null` when the deployment has no key: hide the GIF picker. */
+    apiKey: string | null;
+    /** Origin only; the client appends Klipy's `/v2/search` and `/v2/featured`. */
+    baseUrl: string;
+    /** Hosts the client loads GIF media from (CSP `img-src`). */
+    imageHosts: string[];
+  };
+  version: string;
+}
 
-/** `30 / minute / user` (`docs/02` §8). */
-const GIF_SEARCH_RATE_LIMIT = { max: 30, timeWindow: "1 minute", keyGenerator: rateLimitKey };
+const KLIPY_BASE_URL = "https://api.klipy.com";
+const KLIPY_IMAGE_HOSTS = [
+  "https://static.klipy.com",
+  "https://static1.klipy.com",
+  "https://static2.klipy.com",
+];
+
+/** `60 / minute / caller`: enough for every page load, cheap to serve. */
+const CONFIG_RATE_LIMIT = { max: 60, timeWindow: "1 minute", keyGenerator: rateLimitKey };
 
 const gifsPlugin: FastifyPluginAsync = async (app) => {
-  app.addHook("onRequest", originGuard);
-  app.addHook("preHandler", requireUser);
-
-  const provider = createKlipyProvider({ apiKey: app.config.klipyApiKey });
-
-  app.get<{ Querystring: { q?: string; cursor?: string } }>(
-    "/gifs/search",
-    { config: { rateLimit: GIF_SEARCH_RATE_LIMIT } },
-    async (request) => {
-      const { q, cursor } = gifsQuery.parse(request.query);
-      return q === undefined || q === "" ? provider.trending(cursor) : provider.search(q, cursor);
-    },
-  );
+  app.get("/config", { config: { rateLimit: CONFIG_RATE_LIMIT } }, async () => {
+    const body: ClientConfig = {
+      gifs: {
+        provider: "klipy",
+        apiKey: app.config.klipyApiKey,
+        baseUrl: KLIPY_BASE_URL,
+        imageHosts: [...KLIPY_IMAGE_HOSTS],
+      },
+      version: app.config.version,
+    };
+    return body;
+  });
 };
 
 export default gifsPlugin;
