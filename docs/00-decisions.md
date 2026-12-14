@@ -84,7 +84,7 @@ updated in the same commit.
 | O-22 | Handle changes: reserve the old handle for the cooldown to prevent impersonation, rewrite old `@mentions` or leave them resolving by id, and how long the change is audited. | next |
 | O-23 | Recording indicator: a new client→server `recording` frame with throttling, and whether it appears in channels as well as DMs/groups. | next |
 | O-24 | Provider token storage: application-level encryption at rest with a key in `deploy/.env`, masking rules, rotation, and an admin action log. | next |
-| O-25 | Admin console scope: does it include message moderation/export and an audit trail of admin actions, or strictly the five gaps listed in `FR-52`? | next |
+| O-25 | Admin console scope: does it include message moderation/export and an audit trail of admin actions, or strictly the sections listed in `FR-52`? | next |
 
 ## Implementation choices (no product consequence)
 
