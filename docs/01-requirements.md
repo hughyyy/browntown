@@ -36,6 +36,7 @@ Every registered user is a member. Admin is a flag on the user row.
 | FR-7 | Any registered user can open another user's profile card: avatar, display name, handle, status message, presence, and actions (message, add to group). |
 | FR-8 | Any registered user can search the directory by display name or handle, prefix and substring, debounced, capped at 20 results. The directory contains exactly the registered users — no outside contacts. |
 | FR-9 | Presence is one of `online`, `away`, `offline`, shown as a dot on the avatar and in the profile card. Derived from the live connection, never hand-set. |
+| FR-41 | QR onboarding: a signed-in device opens Settings → Link a device and shows a 2-minute single-use QR. The new device opens `/pair/<code>`, sees its own name and waits. The signed-in device shows the requesting device (parsed name, masked IP, time) with Approve / Deny; approving issues a normal session for the phone, listed and revocable like any other. The code dies on expiry, deny, or first claim; opening the code twice from different devices is refused (`D-35`). |
 | FR-39 | Sessions are multi-device. Settings lists active sessions (device, last used) and revokes any of them; revoking drops that session's sockets immediately. Changing the password revokes every other session (`D-23`). |
 
 ### Presence rules

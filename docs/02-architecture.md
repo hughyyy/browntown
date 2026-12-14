@@ -47,6 +47,8 @@ users(id, handle, display_name, password_hash, avatar_key, status_text,
 sessions(id, user_id, token_hash, created_at, last_used_at, expires_at,
          revoked_at, user_agent)
 invites(code_hash, user_id, created_by, created_at, expires_at, used_by, used_at)
+pairing_requests(code_hash PK, user_id, created_at, expires_at, status, requester_ua,
+                 requester_ip, device_label, device_secret_hash, decided_at, claimed_at)
 conversations(id, kind, name, avatar_key, post_policy, is_archived,
               created_by, created_at)
 conversation_members(conversation_id, user_id, role, joined_at,
@@ -106,6 +108,12 @@ Rules:
 | GET | `/media/:id[?size=thumb]` | authorized bytes, `Range`, private immutable cache |
 | POST | `/api/attachments/:id/transcription/retry` | re-enqueue a `failed` job |
 | GET | `/api/gifs/search?q=` | Klipy search through the provider adapter |
+| POST | `/api/pairing` | signed-in device mints a 2-minute single-use pairing code + URL |
+| POST | `/api/pairing/:code/open` | the new device registers (UA/IP recorded once), gets `deviceSecret` |
+| GET | `/api/pairing/:code/status` | the new device polls with `deviceSecret`: pending/approved/denied/expired |
+| GET | `/api/pairing/:code` | owner polls the request: requester device name, masked IP, time |
+| POST | `/api/pairing/:code/approve` · `/deny` | owner decision; approve enables a claim |
+| POST | `/api/pairing/:code/claim` | single use, `deviceSecret` required → creates the phone session, sets the cookie |
 | GET | `/ws` | WebSocket upgrade (session cookie, 401 before upgrade) |
 | GET | `/healthz` | liveness + DB check |
 
