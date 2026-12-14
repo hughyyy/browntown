@@ -37,4 +37,4 @@ One word per concept. Use these names in code, schema, API and UI copy.
 | **Agent visibility** | Whether an agent appears in every user's sidebar for DMs, or is hidden and enabled per user. Gates discovery only; conversation members can always interact. |
 | **Entitlement** | A per-user feature gate (e.g. `tts_xai`) that an admin opens. Used to try a paid or risky feature on one account before a wider rollout. |
 | **Agent usage** | One row per agent run: provider, model, tokens and cost, attributed to the invoking user; drives the daily budget and the dashboard breakdown. |
-| **Group owner** | The group's creator: the only member, besides a site admin, who may remove others or rename the group. Not transferable — an owner who leaves leaves no owner. |
+| **Group owner** | The group's creator and the only member who may remove others or rename the group. Not transferable by members; a site admin can reassign it. An owner who leaves leaves no owner. |
