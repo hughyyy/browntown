@@ -19,7 +19,6 @@ const emit = defineEmits<{ search: [] }>();
 
 const chat = useChat();
 const shell = useShell();
-const narrow = computed(() => shell?.narrow.value ?? false);
 const asideOpen = computed(() => shell?.asideOpen.value ?? true);
 
 const title = computed(() => conversationTitle(props.summary, chat.meId()));
@@ -66,10 +65,12 @@ const memberWord = computed(() => (memberCount.value === 1 ? "member" : "members
         <Icon name="search" :size="18" />
       </button>
       <button
+        id="thread-members-toggle"
         type="button"
         class="thread-head__button"
-        :aria-label="narrow ? 'Member details' : asideOpen ? 'Hide member details' : 'Show member details'"
-        :aria-expanded="narrow ? undefined : asideOpen"
+        :aria-label="asideOpen ? 'Hide member details' : 'Show member details'"
+        :aria-expanded="asideOpen"
+        aria-controls="thread-aside"
         title="Members"
         @click="shell?.toggleAside()"
       >
@@ -84,7 +85,9 @@ const memberWord = computed(() => (memberCount.value === 1 ? "member" : "members
 .thread-head {
   position: sticky;
   top: 0;
-  z-index: 3;
+  /* Above message action toolbars (z-index 4); below the quick-reaction and
+     reaction-tooltip popovers (20/25) that must escape toward the top. */
+  z-index: 10;
   display: flex;
   gap: 12px;
   align-items: center;

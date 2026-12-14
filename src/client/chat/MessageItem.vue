@@ -91,6 +91,14 @@ function reactionMine(reaction: Reaction): boolean {
   return reaction.userIds.includes(props.meId);
 }
 
+/** Tapping a message (not its controls or text links) reveals its actions on touch. */
+function focusRow(event: MouseEvent): void {
+  const target = event.target;
+  if (target instanceof Element && target.closest("button, a, input, textarea, audio")) return;
+  const row = event.currentTarget;
+  if (row instanceof HTMLElement) row.focus({ preventScroll: true });
+}
+
 // --- edit ------------------------------------------------------------------
 
 const editing = ref(false);
@@ -194,6 +202,7 @@ async function remove(): Promise<void> {
       'message-row--deleted': deleted,
     }"
     tabindex="-1"
+    @click="focusRow"
   >
     <span class="message-row__avatar">
       <Avatar

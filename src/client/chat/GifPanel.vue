@@ -1,21 +1,35 @@
 <script setup lang="ts">
 /**
- * GIF selection (`FR-18`): Klipy search behind the server's adapter, plus a
- * pasted direct GIF link the server mirrors. The key never reaches the client;
- * previews are hotlinked because Klipy's terms forbid proxying their media.
+ * GIF selection (`FR-18`, `D-27` changed 2026-12-14): Klipy search now runs in
+ * the browser through `gifs.ts`, with the key from `GET /api/config`; a pasted
+ * direct GIF link still goes through the server's mirror. A missing key or an
+ * unreadable config names the reason instead of showing a blank grid.
  */
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
-import { ApiError, isAbortError, request } from "../api";
 import { announce } from "../ui/status";
 import { uploadGifUrl, UploadFailure } from "./media";
-import type { DraftAttachment, GifItem, GifPage } from "./types";
+import GifTile from "./GifTile.vue";
+import type { DraftAttachment } from "./types";
+import {
+  GifSearchError,
+  isAllowedGifImageHost,
+  loadGifService,
+  type GifAttribution,
+  type GifItem,
+  type GifProvider,
+  type GifService,
+  type GifUnavailableReason,
+} from "./gifs";
 
-const emit = defineEmits<{ added: [attachment: DraftAttachment, localUrl: string | null]; close: [] }>();
+const emit = defineEmits<{
+  added: [attachment: DraftAttachment, localUrl: string | null];
+  close: [];
+}>();
 
 const query = ref("");
 const items = ref<GifItem[]>([]);
 const nextCursor = ref<string | null>(null);
-const attribution = ref<GifPage["attribution"] | null>(null);
+const attribution = ref<GifAttribution | null>(null);
 const loading = ref(false);
 const loadingMore = ref(false);
 const error = ref<string | null>(null);
@@ -24,15 +38,42 @@ const link = ref("");
 const linkError = ref<string | null>(null);
 const addingLink = ref(false);
 
+const service = ref<GifService | null>(null);
+const serviceLoading = ref(true);
+const provider = computed<GifProvider | null>(() => service.value?.provider ?? null);
+const imageHosts = computed(() => service.value?.imageHosts ?? []);
+const searchReady = computed(() => provider.value !== null);
+
 let debounce = 0;
-let inFlight: AbortController | null = null;
+let requestSeq = 0;
 
 const hasResults = computed(() => items.value.length > 0);
 
+const UNAVAILABLE_COPY: Record<GifUnavailableReason, string> = {
+  unconfigured: "GIF search isn't configured on this server. Paste a GIF link instead.",
+  config_unavailable: "GIF search isn't available on this server yet. Paste a GIF link instead.",
+  unsupported_provider: "This server's GIF provider isn't supported. Paste a GIF link instead.",
+};
+
+const unavailableMessage = computed(() => {
+  const reason = service.value?.reason;
+  return reason === undefined || reason === "ready" ? "" : UNAVAILABLE_COPY[reason];
+});
+
+async function loadService(force = false): Promise<void> {
+  serviceLoading.value = true;
+  requestSeq += 1;
+  service.value = await loadGifService(force);
+  serviceLoading.value = false;
+  if (provider.value !== null) {
+    await search("");
+  }
+}
+
 async function search(term: string, cursor?: string): Promise<void> {
-  inFlight?.abort();
-  const own = new AbortController();
-  inFlight = own;
+  const active = provider.value;
+  if (active === null) return;
+  const sequence = (requestSeq += 1);
   if (cursor === undefined) {
     loading.value = true;
     items.value = [];
@@ -41,25 +82,27 @@ async function search(term: string, cursor?: string): Promise<void> {
   }
   error.value = null;
   try {
-    const suffix = new URLSearchParams();
-    if (term !== "") suffix.set("q", term);
-    if (cursor !== undefined) suffix.set("cursor", cursor);
-    const answer = await request<GifPage>(`/api/gifs/search?${suffix.toString()}`, {
-      signal: own.signal,
-    });
+    const answer =
+      term === ""
+        ? await active.trending(cursor ?? null)
+        : await active.search(term, cursor ?? null);
+    if (sequence !== requestSeq) return;
     items.value = cursor === undefined ? answer.items : [...items.value, ...answer.items];
     nextCursor.value = answer.next;
     attribution.value = answer.attribution;
   } catch (cause) {
-    if (isAbortError(cause)) return;
-    if (cause instanceof ApiError && cause.code === "gif_search_unavailable") {
-      error.value = "GIF search isn't configured on this server. Paste a GIF link instead.";
-    } else {
-      error.value = cause instanceof Error ? cause.message : "GIF search is unavailable.";
-    }
+    if (sequence !== requestSeq) return;
+    error.value =
+      cause instanceof GifSearchError
+        ? cause.message
+        : cause instanceof Error
+          ? cause.message
+          : "GIF search is unavailable right now.";
   } finally {
-    if (cursor === undefined) loading.value = false;
-    loadingMore.value = false;
+    if (sequence === requestSeq) {
+      loading.value = false;
+      loadingMore.value = false;
+    }
   }
 }
 
@@ -73,6 +116,14 @@ function loadMore(): void {
   void search(query.value.trim(), nextCursor.value);
 }
 
+function previewUrl(item: GifItem): string {
+  return isAllowedGifImageHost(item.previewUrl, imageHosts.value) ? item.previewUrl : "";
+}
+
+function previewAlt(item: GifItem): string {
+  return item.title.trim() === "" ? "GIF" : item.title;
+}
+
 async function add(item: GifItem): Promise<void> {
   if (addingId.value !== null) return;
   addingId.value = item.id;
@@ -80,11 +131,19 @@ async function add(item: GifItem): Promise<void> {
   try {
     const draft = await uploadGifUrl(item.url);
     announce("GIF added to your message.");
-    emit("added", draft, item.previewUrl);
+    emit(
+      "added",
+      draft,
+      isAllowedGifImageHost(item.previewUrl, imageHosts.value) ? item.previewUrl : null,
+    );
     emit("close");
   } catch (cause) {
     error.value =
-      cause instanceof UploadFailure ? cause.message : cause instanceof Error ? cause.message : "That GIF couldn't be added.";
+      cause instanceof UploadFailure
+        ? cause.message
+        : cause instanceof Error
+          ? cause.message
+          : "That GIF couldn't be added.";
   } finally {
     addingId.value = null;
   }
@@ -112,12 +171,12 @@ async function addLink(): Promise<void> {
 }
 
 onMounted(() => {
-  void search("");
+  void loadService();
 });
 
 onBeforeUnmount(() => {
   clearTimeout(debounce);
-  inFlight?.abort();
+  requestSeq += 1;
 });
 </script>
 
@@ -128,47 +187,59 @@ onBeforeUnmount(() => {
         v-model="query"
         class="input"
         type="search"
-        :placeholder="attribution?.searchPlaceholder ?? 'Search GIFs'"
+        :placeholder="searchReady ? (attribution?.searchPlaceholder ?? 'Search GIFs') : 'GIF search unavailable'"
         aria-label="Search GIFs"
         autocomplete="off"
+        :disabled="!searchReady || serviceLoading"
         @input="scheduleSearch"
         @keydown.enter.prevent
       />
       <button type="button" class="gif-panel__close" aria-label="Close GIF picker" @click="emit('close')">×</button>
     </div>
 
-    <p v-if="error" class="gif-panel__error" role="alert">{{ error }}</p>
-    <p v-if="loading" class="gif-panel__status muted" role="status">Searching GIFs…</p>
+    <p v-if="serviceLoading" class="gif-panel__status muted" role="status">Loading GIF search…</p>
 
-    <div v-if="hasResults" class="gif-panel__grid">
-      <button
-        v-for="item in items"
-        :key="item.id"
-        type="button"
-        class="gif-panel__item"
-        :aria-label="`Add ${item.title || 'GIF'}`"
-        :disabled="addingId !== null"
-        @click="add(item)"
-      >
-        <img :src="item.previewUrl" :alt="item.title" loading="lazy" decoding="async" />
-        <span v-if="addingId === item.id" class="gif-panel__adding">Adding…</span>
-      </button>
+    <div v-else-if="!searchReady" class="gif-panel__unavailable" role="status">
+      <p>{{ unavailableMessage }}</p>
+      <button type="button" class="button button--quiet" @click="loadService(true)">Retry</button>
     </div>
-    <p v-else-if="!loading && !error" class="gif-panel__status muted">
-      {{ query.trim() === "" ? "No trending GIFs right now." : "No GIFs match that search." }}
-    </p>
 
-    <button
-      v-if="nextCursor !== null"
-      type="button"
-      class="gif-panel__more"
-      :disabled="loadingMore"
-      @click="loadMore"
-    >
-      {{ loadingMore ? "Loading…" : "More GIFs" }}
-    </button>
+    <template v-else>
+      <p v-if="error" class="gif-panel__error" role="alert">
+        {{ error }}
+        <button type="button" class="gif-panel__retry" @click="search(query.trim())">Retry</button>
+      </p>
+      <p v-if="loading" class="gif-panel__status muted" role="status">Searching GIFs…</p>
 
-    <p v-if="attribution" class="gif-panel__attribution muted">{{ attribution.poweredBy }}</p>
+      <div v-if="hasResults" class="gif-panel__grid">
+        <div v-for="item in items" :key="item.id" class="gif-panel__item">
+          <GifTile
+            variant="preview"
+            :url="previewUrl(item)"
+            :width="item.width > 0 ? item.width : null"
+            :height="item.height > 0 ? item.height : null"
+            :alt="previewAlt(item)"
+            @open="add(item)"
+          />
+          <span v-if="addingId === item.id" class="gif-panel__adding">Adding…</span>
+        </div>
+      </div>
+      <p v-else-if="!loading && !error" class="gif-panel__status muted">
+        {{ query.trim() === "" ? "No trending GIFs right now." : "No GIFs match that search." }}
+      </p>
+
+      <button
+        v-if="nextCursor !== null"
+        type="button"
+        class="gif-panel__more"
+        :disabled="loadingMore"
+        @click="loadMore"
+      >
+        {{ loadingMore ? "Loading…" : "More GIFs" }}
+      </button>
+
+      <p v-if="attribution" class="gif-panel__attribution muted">{{ attribution.poweredBy }}</p>
+    </template>
 
     <div class="gif-panel__link">
       <label class="gif-panel__link-label" for="gif-link">Or paste a GIF link</label>
@@ -232,6 +303,23 @@ onBeforeUnmount(() => {
   font-size: var(--fs-13);
 }
 
+.gif-panel__unavailable {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 6px 0;
+  padding: 10px 12px;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-md);
+  color: var(--text-2);
+  font-size: var(--fs-13);
+}
+
+.gif-panel__unavailable p {
+  margin: 0;
+}
+
 .gif-panel__error {
   margin: 6px 0;
   padding: 8px 10px;
@@ -239,6 +327,18 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-md);
   background: var(--err-soft);
   font-size: var(--fs-13);
+}
+
+.gif-panel__retry {
+  margin-left: 6px;
+  padding: 1px 8px;
+  border: 1px solid var(--err);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--err);
+  font: inherit;
+  font-size: var(--fs-12);
+  cursor: pointer;
 }
 
 .gif-panel__grid {
@@ -249,24 +349,21 @@ onBeforeUnmount(() => {
 
 .gif-panel__item {
   position: relative;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: var(--surface-2);
-  overflow: hidden;
   aspect-ratio: 1;
-  cursor: pointer;
+  min-width: 0;
 }
 
-.gif-panel__item img {
-  display: block;
+.gif-panel__item :deep(.gif) {
   width: 100%;
   height: 100%;
-  object-fit: cover;
 }
 
-.gif-panel__item:disabled {
-  cursor: progress;
+.gif-panel__item :deep(.gif__image) {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  object-fit: cover;
 }
 
 .gif-panel__adding {
@@ -275,9 +372,11 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: center;
+  border-radius: var(--radius-sm);
   background: var(--overlay);
   color: var(--text);
   font-size: var(--fs-12);
+  pointer-events: none;
 }
 
 .gif-panel__more {

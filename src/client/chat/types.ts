@@ -126,20 +126,3 @@ export interface SearchHit {
   snippet: string;
   attachmentId: number | null;
 }
-
-/** The slice of Klipy the composer needs (`GET /api/gifs/search`). */
-export interface GifItem {
-  id: string;
-  title: string;
-  url: string;
-  previewUrl: string;
-  width: number;
-  height: number;
-  provider: "klipy";
-}
-
-export interface GifPage {
-  items: GifItem[];
-  next: string | null;
-  attribution: { provider: "klipy"; searchPlaceholder: string; poweredBy: string };
-}

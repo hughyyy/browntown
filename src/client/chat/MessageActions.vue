@@ -124,14 +124,21 @@ onBeforeUnmount(() => {
   background: var(--surface-1);
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
   opacity: 0;
+  /* Hidden but still focusable for keyboard users; invisible toolbars must not
+     sit over the sticky header and steal its clicks. */
+  pointer-events: none;
   transition: opacity var(--dur-2) var(--ease-out);
 }
 
-/* Revealed when the message (or the toolbar itself) has hover or focus. */
+/* Revealed when the message (or the toolbar itself) has hover or focus.
+   Touch has no hover: tapping a message focuses its row, which reveals the
+   toolbar through `.message-row:focus` instead of pinning it on every row. */
 .message-row:hover .message-actions,
+.message-row:focus .message-actions,
 .message-actions:focus-within,
 .message-actions:focus {
   opacity: 1;
+  pointer-events: auto;
 }
 
 .message-actions__button {
@@ -206,11 +213,5 @@ onBeforeUnmount(() => {
 .message-actions__more:hover {
   background: var(--surface-2);
   color: var(--text);
-}
-
-@media (hover: none) {
-  .message-actions {
-    opacity: 1;
-  }
 }
 </style>

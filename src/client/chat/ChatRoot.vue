@@ -332,7 +332,6 @@ onBeforeUnmount(() => {
     <template #aside>
       <ConversationDetails v-if="currentSummary !== null" :summary="currentSummary" />
       <div v-else class="chat-aside">
-        <h2 class="chat-aside__heading">Details</h2>
         <p class="muted">Conversation details appear here.</p>
       </div>
     </template>
@@ -518,15 +517,6 @@ onBeforeUnmount(() => {
 
 .chat-aside {
   padding: 16px;
-}
-
-.chat-aside__heading {
-  margin-bottom: 8px;
-  font-size: var(--fs-13);
-  font-weight: var(--fw-600);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--text-2);
 }
 
 .reaction-picker {
