@@ -16,7 +16,7 @@ export type AttachmentId = number;
 /** Live connection state; derived from sockets, never hand-set. */
 export type Presence = "online" | "away" | "offline";
 
-export type ConversationKind = "dm" | "group" | "channel";
+export type ConversationKind = "dm" | "group" | "channel" | "self";
 
 /** Who may post in a channel. Groups and DMs are always open to their members. */
 export type PostPolicy = "everyone" | "admins";

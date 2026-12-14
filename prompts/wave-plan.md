@@ -71,3 +71,16 @@ Kept current by the orchestrator. Facts marked with the worker report that owns 
    device must show a finished transcript without waiting for a live `transcription.updated`
    frame; IndexedDB stays a cache, not the source of truth.
 3. Re-check the details-pane toggle after the layout change and re-measure button contrast.
+
+## Implementation program (2026-12-14, owner approved "begin")
+
+| Wave | Slices | Workers | Depends on |
+|------|--------|---------|------------|
+| W1 (running) | FR-42 onboarding · FR-43 handle change (server) · FR-44 notes-to-self · FR-48 recording activity (server+client) | `bt-auth`, `bt-chat-server`, `bt-realtime`, `bt-chatui` | shared contracts already extended (`kind: 'self'`, `recording`/`activity` frames) |
+| W2 | FR-43 mention spans and current-handle rendering · FR-45 voice autoplay · FR-52a provider registry, encrypted token store, function map, console shell | chat-server, chatui, auth (admin) | W1 migrations land first (003 self, 004 profile) |
+| W3 | FR-52b console screens (users, invites, agents, providers, usage, export, audit, logs) · FR-49 agents as directory targets | auth/admin, chat-server, chatui | W2 registry |
+| W4 | FR-50 agents in groups · FR-51 runner, tools (read/search conversation), budgets | chat-server, realtime, chatui | W2 registry, W3 agent records |
+| W5 | FR-46 read-aloud · FR-47 voice settings | chatui, auth | W2 registry, W3 console |
+
+Rules per wave: contracts first in `src/shared` or the migration, one writer per directory,
+workers do not edit `package.json` or run git, the orchestrator runs the gate once per wave.

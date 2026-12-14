@@ -70,6 +70,19 @@ export type ServerFrame =
     }
   | { t: "presence.changed"; userId: UserId; state: Presence }
   | { t: "typing"; conversationId: ConversationId; userId: UserId; until: number }
+  /**
+   * A member started or stopped recording a voice note. `until` is the expiry of
+   * the state (refreshed while the recording continues), so a dropped socket
+   * cannot leave a microphone badge stuck on.
+   */
+  | {
+      t: "activity";
+      conversationId: ConversationId;
+      userId: UserId;
+      kind: "recording";
+      active: boolean;
+      until: number;
+    }
   | { t: "read.updated"; conversationId: ConversationId; userId: UserId; messageId: MessageId }
   | { t: "session.revoked"; sessionId: SessionId };
 
@@ -96,6 +109,14 @@ export const serverFrameSchema: z.ZodType<ServerFrame> = z.discriminatedUnion("t
     until: z.number().int(),
   }),
   z.object({
+    t: z.literal("activity"),
+    conversationId: id,
+    userId: id,
+    kind: z.literal("recording"),
+    active: z.boolean(),
+    until: z.number().int(),
+  }),
+  z.object({
     t: z.literal("read.updated"),
     conversationId: id,
     userId: id,
@@ -111,11 +132,13 @@ export type ClientPresence = "online" | "away";
 
 export type ClientFrame =
   | { t: "typing"; conversationId: ConversationId }
+  | { t: "recording"; conversationId: ConversationId; active: boolean }
   | { t: "read"; conversationId: ConversationId; messageId: MessageId }
   | { t: "presence"; state: ClientPresence };
 
 export const clientFrameSchema: z.ZodType<ClientFrame> = z.discriminatedUnion("t", [
   z.object({ t: z.literal("typing"), conversationId: id }),
+  z.object({ t: z.literal("recording"), conversationId: id, active: z.boolean() }),
   z.object({ t: z.literal("read"), conversationId: id, messageId: id }),
   z.object({ t: z.literal("presence"), state: z.enum(["online", "away"]) }),
 ]);
