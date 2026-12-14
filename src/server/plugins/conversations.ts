@@ -13,6 +13,7 @@
  *   POST   /messages/:id/reactions
  *   GET    /channels
  *   GET    /search?q=
+ *   GET    /admin/conversations            PATCH /admin/conversations/:id/owner
  *
  * Every route is authenticated by the `bt_session` cookie before the handler
  * runs, and every handler passes the caller's id into a service that re-checks
@@ -21,7 +22,7 @@
  */
 import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import { z } from "zod";
-import { caller, originGuard, requireUser } from "../auth/guard.js";
+import { caller, originGuard, requireAdmin, requireUser } from "../auth/guard.js";
 import {
   createConversationService,
   type ConversationSummaryView,
@@ -89,7 +90,6 @@ const updateConversationSchema = z
     isArchived: z.boolean().optional(),
     add: z.array(z.number().int().positive()).max(200).optional(),
     remove: z.array(z.number().int().positive()).max(200).optional(),
-    promote: z.array(z.number().int().positive()).max(200).optional(),
   })
   .refine((value) => Object.keys(value).length > 0, { message: "No change requested" });
 
@@ -112,6 +112,10 @@ const editMessageSchema = z.strictObject({
 
 const reactionSchema = z.strictObject({
   emoji: z.string().min(1).max(64),
+});
+
+const adminOwnerSchema = z.strictObject({
+  userId: z.number().int().positive(),
 });
 
 const channelQuerySchema = z.strictObject({
@@ -178,11 +182,10 @@ const conversationsPlugin: FastifyPluginAsync = async (app) => {
           ...(body.avatarKey === undefined ? {} : { avatarKey: body.avatarKey }),
         });
       }
-      if (body.add !== undefined || body.remove !== undefined || body.promote !== undefined) {
+      if (body.add !== undefined || body.remove !== undefined) {
         conversation = conversations.setMembers(userId, conversationId, {
           ...(body.add === undefined ? {} : { add: body.add }),
           ...(body.remove === undefined ? {} : { remove: body.remove }),
-          ...(body.promote === undefined ? {} : { promote: body.promote }),
         });
       }
       if (body.postPolicy !== undefined) {
@@ -271,7 +274,20 @@ const conversationsPlugin: FastifyPluginAsync = async (app) => {
     "/conversations/:id/leave",
     async (request) => {
       const { id: userId } = caller(request);
-      return conversations.leave(userId, routeId(request.params.id));
+      return conversations.leave(userId, routeId(request.params.id), {
+        // Best-effort unlink after the row is gone; the store has no delete by
+        // design, so this reuses AUTH's path-guarded key+thumb removal.
+        async onConversationDeleted(storageKeys) {
+          const results = await Promise.allSettled(
+            storageKeys.map((key) => deleteAvatarFiles(app.config.mediaDir, key)),
+          );
+          for (const result of results) {
+            if (result.status === "rejected") {
+              app.log.warn({ err: result.reason }, "conversation file cleanup failed");
+            }
+          }
+        },
+      });
     },
   );
 
@@ -341,6 +357,25 @@ const conversationsPlugin: FastifyPluginAsync = async (app) => {
     const query = searchQuerySchema.parse(request.query);
     return { results: search.search(userId, query) };
   });
+
+  // Admin metadata (`D-54`): structure only, never message text.
+  app.get("/admin/conversations", { preHandler: requireAdmin }, async (request) => {
+    const { id: adminId } = caller(request);
+    return { conversations: conversations.listAdminConversations(adminId) };
+  });
+
+  app.patch<{ Params: { id: string }; Body: unknown }>(
+    "/admin/conversations/:id/owner",
+    { preHandler: requireAdmin },
+    async (request) => {
+      const { id: adminId } = caller(request);
+      const conversationId = routeId(request.params.id);
+      const body = adminOwnerSchema.parse(request.body);
+      return {
+        conversation: conversations.transferOwner(adminId, conversationId, body.userId),
+      };
+    },
+  );
 };
 
 export default conversationsPlugin;

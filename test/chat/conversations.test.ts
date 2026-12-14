@@ -109,38 +109,6 @@ test("DM creation is idempotent, including reversed arguments", async (t) => {
   assert.equal(members?.count, 2);
 });
 
-test("the last owner cannot leave; promotion makes leaving possible", async (t) => {
-  const h = await makeHarness();
-  t.after(() => h.close());
-  const owner = seedUser(h, { handle: "owner" });
-  const member = seedUser(h, { handle: "member" });
-  const conversationId = await createGroup(h, owner, "Owned", [member.id]);
-
-  const blocked = await api(h, owner, "POST", `/api/conversations/${conversationId}/leave`);
-  assert.equal(blocked.statusCode, 400);
-  assert.equal(blocked.json<ErrorShape>().error.code, "last_owner");
-
-  const promoted = await api(h, owner, "PATCH", `/api/conversations/${conversationId}`, {
-    promote: [member.id],
-  });
-  assert.equal(promoted.statusCode, 200);
-  const roles = promoted
-    .json<{ conversation: ConversationShape }>()
-    .conversation.members.map((row) => row.role);
-  assert.deepEqual(roles.sort(), ["owner", "owner"]);
-
-  const left = await api(h, owner, "POST", `/api/conversations/${conversationId}/leave`);
-  assert.equal(left.statusCode, 200);
-  const gone = await api(h, owner, "GET", `/api/conversations/${conversationId}/messages`);
-  assert.equal(gone.statusCode, 404);
-
-  const remaining = await api(h, member, "GET", "/api/conversations");
-  const summary = remaining
-    .json<{ conversations: ConversationShape[] }>()
-    .conversations.find((conversation) => conversation.id === conversationId);
-  assert.equal(summary?.role, "owner");
-});
-
 test("only a group owner renames; a non-owner is refused", async (t) => {
   const h = await makeHarness();
   t.after(() => h.close());

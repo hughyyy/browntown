@@ -1,15 +1,15 @@
 # W1-B — CHAT-SERVER
 
 ## Landed
-- `conversations/service.ts` — group/DM/channel create, `dm_key` + unique-retry idempotency, rename/avatar, `setMembers` (add/remove/promote), leave, archive, post policy, summaries (unread, mention count, last-message preview, members, DM peer), `assertMember` / `openForRead`.
+- `conversations/service.ts` — group/DM/channel create, `dm_key` + unique-retry idempotency, rename/avatar, `setMembers` (add/remove), leave (last exit deletes the group), archive, post policy, summaries (unread, mention count, last-message preview, members, DM peer), `assertMember` / `openForRead`.
 - `messages/service.ts` — `send` (≤8000 cp, ≤4 own unclaimed drafts claimed, mentions, FTS, one txn), `edit`, `softDelete`, `page` (id cursor, cap 50), `toggleReaction`; publishes `message.new|updated|deleted`.
 - `search/service.ts` — `messages_fts` ∪ `transcriptions_fts`, each joined to membership; conversation/author filters; de-duped by message; `<mark>` snippets; ≤50.
 - `plugins/conversations.ts` — AUTH's `originGuard`/`requireUser` on the plugin, `caller()` in handlers, zod bodies/queries, 30/min/user on send + search.
-- `test/chat/{helpers,conversations,messages,search,avatar}.test.ts` — 23 tests.
+- `test/chat/{helpers,conversations,messages,search,avatar,membership,admin}.test.ts` — 30 tests.
 
 ## Verify
 `npx tsc -p tsconfig.server.json --noEmit` → no output, exit 0.
-`node --import tsx --test test/chat/*.test.ts` → `tests 23 / pass 23 / fail 0` (2.5 s). Covers: member read vs non-member 404, removal immediate (404 + socket 4001), DM idempotent (concurrent + reversed), delete hidden from page/search/reactions, mention rows + unread, admins-only channel posting + archive, duplicate-timestamp pagination, attachment claims, edit author-only, per-user 429, conversation avatars (owner/admin, 404, replace deletes the old key), attachment transcription state (pending/done/failed, none after delete).
+`node --import tsx --test test/chat/*.test.ts` → `tests 30 / pass 30 / fail 0` (2.5 s). Covers: member read vs non-member 404, removal immediate (404 + socket 4001), DM idempotent (concurrent + reversed), delete hidden from page/search/reactions, mention rows + unread, admins-only channel posting + archive, duplicate-timestamp pagination, attachment claims, edit author-only, per-user 429, conversation avatars (owner/admin, 404, replace deletes the old key), attachment transcription state, D-53 membership (solo group, member add, owner-only removal, no promote, last-member delete), D-54 admin metadata + ownership transfer.
 
 Real server (`:3199`, seeded sessions), responses trimmed to decisive fields:
 ```
@@ -23,24 +23,24 @@ GET  /api/search?q=falcon → 200 []
 GET  /api/conversations/1/messages → 200 {"messages":[],"hasMore":false}
 GET  /api/conversations/1/messages as outsider → 404 {"error":{"code":"not_found","message":"Not found"}}
 ```
-
 ## Routes (prefix `/api`; every one authenticated; errors `{error:{code,message}}`)
 | Method | Path | Success body | Codes |
 |---|---|---|---|
 | GET, POST | `/conversations` | `{conversations:[…]}`, 201 `{conversation}`; POST `{kind:group\|channel\|dm,…}` | 403 forbidden, 400 invalid_member/validation |
-| PATCH | `/conversations/:id` | `{conversation}`; `{name?,avatarKey?,postPolicy?,isArchived?,add?,remove?,promote?}` | 403 forbidden, 409 conflict, 400 last_owner |
-| POST | `/conversations/:id/leave` | `{kind}` | 400 last_owner, cannot_leave_dm |
+| PATCH | `/conversations/:id` | `{conversation}`; `{name?,avatarKey?,postPolicy?,isArchived?,add?,remove?}` | 403 forbidden, 409 conflict, 400 validation |
+| POST | `/conversations/:id/leave` | `{kind,deleted}` | 400 cannot_leave_dm |
 | GET | `/conversations/:id/messages` | `{messages,hasMore}`; `?before=&after=&limit=` | 404 |
 | POST | `/conversations/:id/messages` | 201 `{message,clientNonce}`; `{body?,attachmentIds?,clientNonce?}` | 403 post_forbidden/archived, 400 invalid_attachment/empty_message, 429 |
 | PATCH, DELETE | `/messages/:id` | `{message}`, `{ok:true}` | 403 forbidden, 404 |
 | POST | `/messages/:id/reactions` | `{message}`; `{emoji}` toggled | 400 invalid_emoji, 404 |
 | GET | `/channels` | `{channels:[…]}`; `?includeArchived=true` | — |
 | GET | `/search` | `{results:[…]}`; `?q=&conversationId=&authorId=&limit=` | 404 non-member filter, 429 |
+| GET, PATCH | `/admin/conversations`, `/admin/conversations/:id/owner` | `{conversations}`; PATCH `{userId}` → `{conversation}` (admin only) | 403 forbidden, 400 invalid_member/not_supported, 404 |
 
 Summary shape: `{id,kind,name,avatarUrl,postPolicy,isArchived,createdBy,createdAt,joined,role,unreadCount,unreadMentions,lastMessage,lastActivityAt,members,peer}`.
 
 ## Service contracts
-- `createConversationService({db,hub,now?})`: `assertMember(cid,uid)→{conversation,membership,isAdmin}` (404 for every non-member, admins included), `openForRead`, `createGroup`, `getOrCreateDm`, `createChannel`, `update`, `setMembers`, `leave`, `setArchived`, `setPostPolicy`, `getForUser`, `listForUser`, `listChannels`, `memberIds`.
+- `createConversationService({db,hub,now?})`: `assertMember(cid,uid)→{conversation,membership,isAdmin}` (404 for every non-member, admins included), `openForRead`, `createGroup`, `getOrCreateDm`, `createChannel`, `update`, `setMembers` (`{add?,remove?}`), `leave(...,{onConversationDeleted(storageKeys)})→{kind,deleted}`, `setArchived`, `setPostPolicy`, `getForUser`, `listForUser`, `listChannels`, `memberIds`.
 - `createMessageService({db,hub,conversations,now?})`: `send(authorId,cid,{body?,attachmentIds?})→Message`, `edit(authorId,mid,body)`, `softDelete(actorId,mid)`, `page(viewerId,cid,{before?,after?,limit?})`, `toggleReaction(uid,mid,emoji)`.
 - `createSearchService({db,conversations})`: `search(viewerId,{q,conversationId?,authorId?,limit?})→SearchHit[]` (`{messageId,conversationId,authorId,createdAt,source,snippet,attachmentId}`).
 
@@ -51,10 +51,10 @@ Summary shape: `{id,kind,name,avatarUrl,postPolicy,isArchived,createdBy,createdA
 - Client: the send response echoes `clientNonce`; frames carry none (protocol fixed). `after=` pages ascend oldest-first; `before=`/default descend. Member avatars are `/api/users/<id>/avatar` (AUTH).
 
 ## Friction / not verified
-- `setMembers.remove` refuses the caller (409, use `/leave`), so the ≥1-owner check is enforced on `/leave`; `remove` cannot zero owners.
 - A channel mention creates the mentioned user's membership row (cursor = previous max) so the mention is unread; editing a message to add a mention only flags existing members. FTS `UNINDEXED` integers are REAL (joins cast); `post_policy` is `everyone` for groups/DMs where it is meaningless. Not verified: the unique-retry with a second writer, browser rendering (W2).
-
 ## Deltas (follow-ups)
-- `POST /conversations/:id/avatar` (multipart ≤5 MB, 20/h/user): group owner or channel admin, checked **before bytes are read**; `putImage(buf,'avatar')` → `conversations.avatar_key` → previous key+thumb unlinked (bytes first, row second; a lost race deletes the new file). 415 `unsupported_media_type|unsupported_image`, 413 `payload_too_large`. `GET` the same path: `assertMember` (channels readable by every user, `D-03`), 404 when unset, `image/webp`, `nosniff`, `inline`, `private, max-age=31536000, immutable`. Every summary's `avatarUrl` is `/api/conversations/<id>/avatar` when set.
-- `test/chat/avatar.test.ts` (4): owner sets + member 403 + outsider 404, replace deletes the old key, channel admin-only + any-user read, JSON/fake-image/5 MB+1 refused. Live curl: upload 200, read 200 `image/webp` 228 B with these headers, outsider 404, replace left exactly one key's main+thumb. Caveat: the URL is stable across replaces while the header is `immutable`, so a browser can pin a replaced avatar; AUTH's `/api/users/:id/avatar` uses `private, no-cache` — say the word and I switch (or version the URL).
-- Attachment transcription reads: every attachment in a message DTO (page, send, edit, reaction responses) carries `transcription: {status,text,language,confidence} | null`, joined by `attachment_id`; null for images/GIFs and when no row exists. Deleted messages never reach a DTO, so no state leaks (rows retained). Types `MessageView`/`MessageAttachment` live in `messages/service.ts`; frames carry the same objects but a client parsing with the shared schema strips the field. `test/chat` adds pending/done/failed and post-delete cases (23/23 pass).
+- Conversation avatars: `POST /conversations/:id/avatar` (multipart ≤5 MB, 20/h/user) is group-owner or channel-admin, checked **before bytes are read**; `putImage(buf,'avatar')` → `conversations.avatar_key` → previous key+thumb unlinked (415 `unsupported_media_type|unsupported_image`, 413 `payload_too_large`). `GET` the same path is `assertMember` (channels readable by every user), 404 when unset, `image/webp`, `nosniff`, `inline`, `private, max-age=31536000, immutable`; every summary's `avatarUrl` is `/api/conversations/<id>/avatar`. `test/chat/avatar.test.ts` (4) plus a live curl run; caveat: the URL is stable across replaces while the header is `immutable`, so a browser can pin a replaced avatar (AUTH's equivalent uses `private, no-cache`) — say the word and I switch or version the URL.
+- Attachment transcription reads: every attachment in a message DTO (page, send, edit, reaction responses) carries `transcription: {status,text,language,confidence} | null`, joined by `attachment_id`; null for images/GIFs and when no row exists. Deleted messages never reach a DTO, so no state leaks (rows retained). Types `MessageView`/`MessageAttachment` live in `messages/service.ts`; frames carry the same objects but a client parsing with the shared schema strips the field. `test/chat` adds pending/done/failed and post-delete cases (suite 30/30).
+- D-53 (`FR-12`): `createGroup` accepts `memberIds: []` (creator only, owner). `setMembers`: `add` is open to any member; `remove` is the group owner's alone — a site admin who is a member gets 403 like anyone, and `assertMember` still 404s outsiders (`D-30`); self-removal stays 409 → `/leave`. `promote` deleted from `SetMembersInput`, zod and the owner-count guard; `PATCH {promote}` is 400 `validation`; roles only come from creation or the admin transfer route.
+- `leave` is async and returns `{kind,deleted}`, with no last-owner refusal. The last member's exit deletes the conversation row (cascades members, messages, mentions, reactions, attachments), then the plugin's callback unlinks each collected `storage_key` (+ thumb, + `avatar_key`) under `config.mediaDir` — `MediaStore` has no delete by design — and drops that user's sockets; a group with members left goes ownerless and still accepts sends/adds. `test/chat/membership.test.ts` (5): solo group, member add, member/site-admin removal 403 / owner 200 / non-member-admin 404 / self 409, `promote` 400, last-member delete drops rows + files, ownerless group works.
+- D-54 admin metadata: `GET /admin/conversations` (requireAdmin) returns every group and channel as `{id,kind,name,owner|null,members[{id,handle,displayName,role}],createdAt,isArchived,postPolicy,messageCount}` — no message text, and `messageCount` excludes soft-deleted rows; `PATCH /admin/conversations/:id/owner {userId}` transfers ownership (target must be a member; exactly one owner afterwards; DMs 400 `not_supported`). `test/chat/admin.test.ts` (3): non-admin 403 on both, payload contains no message content, transfer moves the removal right.

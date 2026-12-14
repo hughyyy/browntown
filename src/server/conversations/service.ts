@@ -133,11 +133,32 @@ export interface UpdateConversationInput {
 export interface SetMembersInput {
   add?: UserId[];
   remove?: UserId[];
-  promote?: UserId[];
 }
 
 export interface LeaveResult {
   kind: ConversationKind;
+  /** True when the caller was the last member and the conversation row is gone. */
+  deleted: boolean;
+}
+
+/** The file cleanup the caller supplies before a conversation is destroyed. */
+export interface LeaveCleanup {
+  /** Receives every storage key the conversation owned, after the row is deleted. */
+  onConversationDeleted?(storageKeys: string[]): Promise<void>;
+}
+
+/** Admin metadata: structure only, never message text (`D-54`). */
+export interface AdminConversationView {
+  id: number;
+  kind: ConversationKind;
+  name: string | null;
+  owner: { id: UserId; handle: string; displayName: string } | null;
+  members: { id: UserId; handle: string; displayName: string; role: MembershipRole }[];
+  createdAt: number;
+  isArchived: boolean;
+  postPolicy: PostPolicy;
+  /** Product-visible messages; soft-deleted rows are not counted (`D-10`). */
+  messageCount: number;
 }
 
 /** The key a new conversation avatar replaced, so the caller deletes that file. */
@@ -156,7 +177,11 @@ export interface ConversationService {
   createChannel(adminId: UserId, input: CreateChannelInput): ConversationSummaryView;
   update(actorId: UserId, conversationId: number, input: UpdateConversationInput): ConversationSummaryView;
   setMembers(actorId: UserId, conversationId: number, input: SetMembersInput): ConversationSummaryView;
-  leave(userId: UserId, conversationId: number): LeaveResult;
+  leave(
+    userId: UserId,
+    conversationId: number,
+    cleanup?: LeaveCleanup,
+  ): Promise<LeaveResult>;
   setArchived(actorId: UserId, conversationId: number, isArchived: boolean): ConversationSummaryView;
   setPostPolicy(actorId: UserId, conversationId: number, postPolicy: PostPolicy): ConversationSummaryView;
   /** Group owner or channel admin; throws 403/404 before any bytes are stored. */
@@ -171,6 +196,14 @@ export interface ConversationService {
   listChannels(userId: UserId, options: { includeArchived: boolean }): ConversationSummaryView[];
   /** Active members, for @-mention resolution and member lists. */
   memberIds(conversationId: number): UserId[];
+  /** Admin overview of every group and channel (`D-54`); no message content. */
+  listAdminConversations(adminId: UserId): AdminConversationView[];
+  /** Exactly one owner afterwards; the target must already be a member. */
+  transferOwner(
+    adminId: UserId,
+    conversationId: number,
+    userId: UserId,
+  ): AdminConversationView;
 }
 
 export interface ConversationServiceOptions {
@@ -767,21 +800,23 @@ export function createConversationService(options: ConversationServiceOptions): 
     if (context.conversation.kind !== "group") {
       throw forbidden("Membership is only managed for groups");
     }
-    if (context.membership?.role !== "owner") {
-      throw forbidden("Only a group owner can change members");
-    }
 
     const add = uniqueIds(input.add);
     const remove = uniqueIds(input.remove);
-    const promote = uniqueIds(input.promote);
+    if (add.length === 0 && remove.length === 0) {
+      throw new AppError("validation", "No change requested", 400);
+    }
     if (remove.includes(actorId)) {
       throw new AppError("conflict", "Use leave to remove yourself", 409);
     }
-    if (
-      add.some((id) => remove.includes(id) || promote.includes(id)) ||
-      remove.some((id) => promote.includes(id))
-    ) {
-      throw new AppError("conflict", "A user cannot be added, removed and promoted at once", 409);
+    if (add.some((id) => remove.includes(id))) {
+      throw new AppError("conflict", "A user cannot be added and removed at once", 409);
+    }
+    // Adding is open to every member; taking someone out is the owner's alone.
+    // A site admin who is a member gets no exception (`D-53`); an admin who is
+    // not a member never reaches here (`assertMember`, `D-30`).
+    if (remove.length > 0 && context.membership?.role !== "owner") {
+      throw forbidden("Only the group owner can remove members");
     }
 
     const current = new Map(
@@ -796,17 +831,8 @@ export function createConversationService(options: ConversationServiceOptions): 
       if (current.has(userId)) throw new AppError("invalid_member", "Already a member", 400);
       assertActiveUser(userId, "Unknown member");
     }
-    for (const userId of [...remove, ...promote]) {
+    for (const userId of remove) {
       if (!current.has(userId)) throw new AppError("invalid_member", "Not a member", 400);
-    }
-
-    const owners = new Set(
-      [...current.entries()].filter(([, role]) => role === "owner").map(([id]) => id),
-    );
-    for (const userId of remove) owners.delete(userId);
-    for (const userId of promote) owners.add(userId);
-    if (owners.size === 0) {
-      throw new AppError("last_owner", "The last owner cannot be removed", 400);
     }
 
     const createdAt = clock();
@@ -814,14 +840,6 @@ export function createConversationService(options: ConversationServiceOptions): 
       for (const userId of remove) {
         db.run(
           `DELETE FROM conversation_members WHERE conversation_id = ? AND user_id = ?`,
-          conversationId,
-          userId,
-        );
-      }
-      for (const userId of promote) {
-        db.run(
-          `UPDATE conversation_members SET role = 'owner'
-            WHERE conversation_id = ? AND user_id = ?`,
           conversationId,
           userId,
         );
@@ -845,22 +863,48 @@ export function createConversationService(options: ConversationServiceOptions): 
     return getForUser(actorId, conversationId);
   }
 
-  function leave(userId: UserId, conversationId: number): LeaveResult {
+  /**
+   * `D-53`: any member may leave, owner included, and the last member's exit
+   * destroys the group. The row delete cascades messages, members, reactions and
+   * attachments; the stored files are handed to `cleanup` afterwards, because a
+   * failed unlink must not resurrect a half-deleted conversation.
+   */
+  async function leave(
+    userId: UserId,
+    conversationId: number,
+    cleanup?: LeaveCleanup,
+  ): Promise<LeaveResult> {
     const context = assertMember(conversationId, userId);
     const { kind } = context.conversation;
     if (kind === "dm") {
       throw new AppError("cannot_leave_dm", "A DM cannot be left", 400);
     }
-    if (kind === "group" && context.membership?.role === "owner") {
-      const owners = db.get<{ count: number }>(
-        `SELECT COUNT(*) AS count FROM conversation_members
-          WHERE conversation_id = ? AND role = 'owner'`,
+
+    if (kind === "group") {
+      const members = db.get<{ count: number }>(
+        `SELECT COUNT(*) AS count FROM conversation_members WHERE conversation_id = ?`,
         conversationId,
       );
-      if ((owners?.count ?? 0) <= 1) {
-        throw new AppError("last_owner", "The last owner cannot leave; promote someone first", 400);
+      if ((members?.count ?? 0) <= 1) {
+        const storageKeys = db
+          .all<{ storage_key: string }>(
+            `SELECT a.storage_key
+               FROM attachments a
+               JOIN messages m ON m.id = a.message_id
+              WHERE m.conversation_id = ?`,
+            conversationId,
+          )
+          .map((row) => row.storage_key);
+        if (context.conversation.avatarKey !== null) {
+          storageKeys.push(context.conversation.avatarKey);
+        }
+        db.run(`DELETE FROM conversations WHERE id = ?`, conversationId);
+        await cleanup?.onConversationDeleted?.(storageKeys);
+        hub.dropUser(userId);
+        return { kind, deleted: true };
       }
     }
+
     db.run(
       `DELETE FROM conversation_members WHERE conversation_id = ? AND user_id = ?`,
       conversationId,
@@ -869,7 +913,146 @@ export function createConversationService(options: ConversationServiceOptions): 
     // Channels stay readable to every user (`D-03`), so leaving only resets the
     // member's unread cursor; dropping the socket would be wrong there.
     if (kind === "group") hub.dropUser(userId);
-    return { kind };
+    return { kind, deleted: false };
+  }
+
+  function adminConversationViews(
+    rows: { id: number; kind: ConversationKind; name: string | null; post_policy: PostPolicy; is_archived: number; created_at: number }[],
+  ): AdminConversationView[] {
+    if (rows.length === 0) return [];
+    const ids = rows.map((row) => row.id);
+    const ph = placeholders(ids.length);
+
+    const members = new Map<number, AdminConversationView["members"]>();
+    const owners = new Map<number, { id: UserId; handle: string; displayName: string }>();
+    for (const row of db.all<{
+      conversation_id: number;
+      user_id: number;
+      role: MembershipRole;
+      handle: string;
+      display_name: string;
+    }>(
+      `SELECT cm.conversation_id, cm.user_id, cm.role, u.handle, u.display_name
+         FROM conversation_members cm
+         JOIN users u ON u.id = cm.user_id
+        WHERE cm.conversation_id IN (${ph})
+        ORDER BY cm.conversation_id, u.display_name COLLATE NOCASE, u.id`,
+      ...ids,
+    )) {
+      const list = members.get(row.conversation_id) ?? [];
+      list.push({
+        id: row.user_id,
+        handle: row.handle,
+        displayName: row.display_name,
+        role: row.role,
+      });
+      members.set(row.conversation_id, list);
+      if (row.role === "owner") {
+        const current = owners.get(row.conversation_id);
+        // Legacy rows with more than one owner still answer deterministically.
+        if (current === undefined || row.user_id < current.id) {
+          owners.set(row.conversation_id, {
+            id: row.user_id,
+            handle: row.handle,
+            displayName: row.display_name,
+          });
+        }
+      }
+    }
+
+    const counts = new Map(
+      db
+        .all<{ conversation_id: number; count: number }>(
+          `SELECT conversation_id, COUNT(*) AS count
+             FROM messages
+            WHERE deleted_at IS NULL AND conversation_id IN (${ph})
+            GROUP BY conversation_id`,
+          ...ids,
+        )
+        .map((row) => [row.conversation_id, row.count]),
+    );
+
+    return rows.map((row) => ({
+      id: row.id,
+      kind: row.kind,
+      name: row.name,
+      owner: owners.get(row.id) ?? null,
+      members: members.get(row.id) ?? [],
+      createdAt: row.created_at,
+      isArchived: row.is_archived === 1,
+      postPolicy: row.post_policy,
+      messageCount: counts.get(row.id) ?? 0,
+    }));
+  }
+
+  function listAdminConversations(adminId: UserId): AdminConversationView[] {
+    assertAdmin(adminId);
+    return adminConversationViews(
+      db.all(
+        `SELECT id, kind, name, post_policy, is_archived, created_at
+           FROM conversations
+          WHERE kind IN ('group', 'channel')
+          ORDER BY kind, name COLLATE NOCASE, id`,
+      ),
+    );
+  }
+
+  function getAdminConversation(adminId: UserId, conversationId: number): AdminConversationView {
+    assertAdmin(adminId);
+    const row = db.get<{
+      id: number;
+      kind: ConversationKind;
+      name: string | null;
+      post_policy: PostPolicy;
+      is_archived: number;
+      created_at: number;
+    }>(
+      `SELECT id, kind, name, post_policy, is_archived, created_at
+         FROM conversations
+        WHERE id = ? AND kind IN ('group', 'channel')`,
+      conversationId,
+    );
+    if (row === undefined) throw new AppError("not_found", "Not found", 404);
+    const [view] = adminConversationViews([row]);
+    if (view === undefined) throw new AppError("not_found", "Not found", 404);
+    return view;
+  }
+
+  function transferOwner(
+    adminId: UserId,
+    conversationId: number,
+    userId: UserId,
+  ): AdminConversationView {
+    assertAdmin(adminId);
+    const conversation = db.get<{ kind: ConversationKind }>(
+      `SELECT kind FROM conversations WHERE id = ?`,
+      conversationId,
+    );
+    if (conversation === undefined) throw new AppError("not_found", "Not found", 404);
+    if (conversation.kind === "dm") {
+      throw new AppError("not_supported", "Ownership applies to groups and channels", 400);
+    }
+    const member = db.get<{ ok: number }>(
+      `SELECT 1 AS ok FROM conversation_members
+        WHERE conversation_id = ? AND user_id = ?`,
+      conversationId,
+      userId,
+    );
+    if (member === undefined) throw new AppError("invalid_member", "Not a member", 400);
+
+    db.transaction(() => {
+      db.run(
+        `UPDATE conversation_members SET role = 'member' WHERE conversation_id = ?`,
+        conversationId,
+      );
+      db.run(
+        `UPDATE conversation_members SET role = 'owner'
+          WHERE conversation_id = ? AND user_id = ?`,
+        conversationId,
+        userId,
+      );
+    });
+    return getAdminConversation(adminId, conversationId);
   }
 
   function setArchived(
@@ -965,6 +1148,8 @@ export function createConversationService(options: ConversationServiceOptions): 
     listForUser,
     listChannels,
     memberIds,
+    listAdminConversations,
+    transferOwner,
   };
 }
 
