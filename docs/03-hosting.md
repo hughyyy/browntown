@@ -106,9 +106,19 @@ Verified on the host with the hostname still unproxied:
 | `browntown-stt:a9123a1` | built, running, downloading `faster-whisper-small` into the `stt-models` volume |
 | data | `/opt/browntown/data` (bind), owned 1000:1000 — a root-owned bind mount made SQLite answer `SQLITE_CANTOPEN` on the first attempt |
 | admin | `create-admin.js --handle bernie --admin` minted a single-use invite for the real origin |
-| route | **not installed** — needs the DNS record and certificate (see `§5`); nothing is publicly reachable |
+| route | installed in the edge's watched directory (`/opt/sichbilden/deploy-identity/deploy/edge/dynamic/browntown.yml` + `browntown-tls.yml`) |
+| DNS | `browntown.timetobrown.men` A → `172.105.177.160`, AAAA → `2400:8907::2000:4cff:fe94:853b`, both proxied (zone SSL was already Full strict) |
+| certificate | Cloudflare Origin CA via the API (valid to 2041-12-10), key generated on the host at `dynamic/certs/browntown.key` (0600) |
+| public smoke | `/healthz` 200 JSON, `/` 200 HTML, hashed JS 377 kB, manifest and `sw.js` 200, `wss://…/ws` upgraded and delivered `hello` + `presence.changed` |
+| session smoke | invite accepted over TLS, conversation created, message sent and paged back, throwaway account and its group removed |
+| backups | `deploy/backup-pull.sh` ran for real: 176 kB snapshot pulled and read back; scheduled by a user timer at 03:17 with `Persistent=true` |
+| probe | `deploy/health-probe.sh` on a 5-minute user timer; alerts only after two failures when `ALERT_WEBHOOK` is set |
 
-Remaining: the Cloudflare side. The zone `timetobrown.men` is not visible to any credential on
-the host (the edge token is scoped to `sichbilden.dev`), so either a zone-scoped API token or a
-manual record is required; with a token, `le` DNS-01 issues the certificate and no Origin
-Certificate is needed.
+The Cloudflare side was done through the authenticated Cloudflare MCP: proxied records created,
+an Origin CA certificate issued from a CSR generated on the host, and the route installed in the
+edge's real dynamic directory (`/opt/sichbilden/deploy-identity/deploy/edge/dynamic` — not
+`/etc/traefik/dynamic`, which is the host path and is not what the container mounts).
+
+Remaining operator items: `KLIPY_API_KEY` in `deploy/.env` (search stays disabled without it),
+an `ALERT_WEBHOOK` for the probe, and `age` if encrypted-at-rest backups on this workstation are
+wanted — the script warns and leaves the snapshot plaintext until a recipient key exists.

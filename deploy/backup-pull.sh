@@ -23,7 +23,7 @@ mkdir -p "$DEST"/{daily,weekly,media}
 echo "backup $STAMP from $HOST:$APP_DIR -> $DEST"
 
 # 1. Consistent snapshot, written next to the data on the host.
-ssh -o BatchMode=yes "$HOST" "cd $APP_DIR && docker compose exec -T app \
+ssh -o BatchMode=yes "$HOST" "cd $APP_DIR && docker compose -f deploy/compose.yaml exec -T app \
   node dist/server/snapshot.js $REMOTE_DB" >/dev/null || {
   echo "snapshot failed; nothing pulled" >&2
   exit 1
