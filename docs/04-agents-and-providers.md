@@ -70,10 +70,10 @@ message.send ──► mentions parsed ──► agent mentioned & is a member?
   `tool_calls` — the admin console shows recent failures.
 - `NFR-13`: hard timeout (default 60 s), tool-call cap (default 2), one response, no
   retries that duplicate a posted message. Failure policy is `O-26`.
-- Spend (`D-47`, `NFR-16`): each run records provider, model, tokens and cost, attributed to
-  the **invoking user** (DM sender, or whoever mentioned the agent). A configurable daily
-  budget defaults to **$5/user/day** and hard-stops new runs when exhausted (`O-26` settles
-  the exact enforcement and reset window).
+- Spend (`D-47`, `D-51`, `NFR-16`): each run records provider, model, tokens and cost,
+  attributed to the **invoking user** (DM sender, or whoever mentioned the agent) for the
+  dashboard breakdown only. One **aggregate** daily cap (default **$5**, admin-configurable,
+  UTC reset) hard-stops new runs when reached; nothing is charged per user.
 - The agent's reply is an ordinary message row: searchable, deletable, reactable, attributed.
 
 ## 4. Read-aloud TTS

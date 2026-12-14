@@ -72,17 +72,16 @@ updated in the same commit.
 | D-44 | The admin console owns users, invites, reset links, agents, providers (Klipy, xAI, OpenRouter, Hugging Face, Scrappey), the function→provider/model/voice map, per-user usage and budgets, data export, an admin-action audit log and a read-only system console log view. Tokens are masked after saving. | user |
 | D-45 | The activity strip shows typing (stacked avatars + bouncing dots) and recording (microphone badge) in **DMs and groups**, up to three plus "+N", and never the reader's own activity. Channels keep the existing no-typing rule (`FR-26`). | user |
 | D-46 | Agent context: the last 20 messages including transcripts by default; the agent may page back up to 50 messages per request with no depth limit, and may keyword-search (multiple terms) **only inside the conversation that invoked it**. Cross-conversation context is forbidden. | user |
-| D-47 | Agent spend: **$5/day** default budget, admin-configurable, attributed to the invoking user (DM sender, or whoever mentioned the agent in a group). The console shows per-user and per-agent breakdown; enforcement is a hard stop (`O-26`). | user |
+| D-47 | Agent spend is **tracked, not charged per user**: one aggregate daily cap (admin-configurable, **$5 default**) applies to total agent spend, and every run is attributed to the user who invoked or messaged the agent so the console can show per-user and per-agent breakdowns for information. No individual user budget exists. | user |
 | D-48 | Agent provisioning: multiple agents, each with personality, system prompt and per-tool limits. Only admins add agents to groups/channels. Each agent carries a visibility flag — visible to all users for DMs, or hidden from the sidebar and enabled per user; anyone in a conversation containing the agent can always interact with it. | user |
 | D-49 | The admin console gains a data export, an admin-action audit log, and a read-only system console log view (`FR-52`, `NFR-16`). | user |
+| D-50 | Provider tokens are stored in the database encrypted with AES-256-GCM under a key in `deploy/.env` (`TOKEN_ENC_KEY`, with a key id for rotation). The console is write-only: it returns `{configured, updatedAt, last4}`, never the value; decryption happens only at call time and never reaches a log; a small CLI re-encrypts on key rotation; the audit log records changes without values. This protects DB dumps and backups, not a compromised root. | user |
+| D-51 | The $5 daily cap is an aggregate stop: when total agent spend for the day reaches it, new runs are refused and the console shows the halt with the runs behind it. Attribution per user is recorded for visibility only. Reset at UTC midnight. | user |
+| D-52 | Mentions are stored as spans (offset, length, user id) beside `message_mentions`; the display text is resolved from the account's current handle at render time, and an edit recomputes spans. A handle change rewrites nothing. | user |
 
-## Open — added 2026-12-14
+## Open
 
-| ID | Question | Round |
-|----|----------|-------|
-| O-24 | Provider token storage: application-level encryption at rest with the key in `deploy/.env`, masking rules, rotation, and an admin action log. Recommendation explained in the reply; needs your yes. | pending |
-| O-26 | Budget enforcement: hard stop at the $5 daily cap versus warning then allow; reset at UTC midnight versus local; whether group invocations draw only the invoking user's budget or also a shared agent budget. | next |
-| O-27 | Mention storage: `message_mentions(message_id, user_id)` plus stored spans for rendering, or a compact `@<id>` token in the body. Recommendation: spans, resolved to the current handle at render time, recomputed on edit. | next |
+None. Every product question raised so far is settled in the tables above.
 
 ## Implementation choices (no product consequence)
 
