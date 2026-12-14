@@ -55,8 +55,8 @@ subject, plus everyone for channel participants.
 | ID | Requirement |
 |----|-------------|
 | FR-10 | A DM opens from a profile card or the directory; it is a two-member conversation, one per user pair, created on first message. |
-| FR-11 | Any member can create a group: name (1–64 chars), optional avatar, initial members chosen from the directory. The creator is owner. |
-| FR-12 | A group owner can add and remove members, promote members to owner, rename the group, and set its avatar. Removed members lose history access immediately. |
+| FR-11 | Any signed-in user can create a group: name (1–64 chars), optional avatar, and any number of initial members **including none** — a group may start with only its creator, who may add people later. The creator is the owner. |
+| FR-12 | Group membership: **any member can add** another registered user. **Removal** is allowed for the creator (owner), a site admin who is a member of the group, or the person themselves; ordinary members cannot remove others. The owner or a site admin can rename the group and set its avatar. There is no promotion — rights belong to the creator and site admins. A removed member loses history access immediately; when the last member leaves, the group and its messages are deleted. (`D-53`) |
 | FR-13 | Conversation list shows DMs, groups and channels sorted by last activity, each with unread count, last message preview (text, or “🎤 Voice message”, “📷 Photo”, “GIF”), and presence for DMs. |
 | FR-14 | Read cursor per member per conversation drives unread counts and the “new messages” divider. Per-message read receipts are out of scope (`D-28`). |
 

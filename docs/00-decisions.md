@@ -55,7 +55,7 @@ updated in the same commit.
 | D-32 | Client: installable PWA (manifest, icons, app-shell cache, safe-area, reconnecting banner) in v1; Web Push deferred to v2 behind a flag. | user |
 | D-33 | Security posture: TLS in transit, plaintext SQLite and media at rest, backups encrypted before leaving the box, and an explicit "not end-to-end encrypted" statement in the app's about copy. | user |
 | D-35 | Device onboarding by QR: a signed-in device mints a 2-minute single-use code; the new device opens `/pair/<code>` and waits; the signed-in device lists the requester (parsed device name, masked IP, time) and approves or denies; approval issues a normal revocable session. Any signed-in user can pair their own devices. | user |
-| D-34 | Removal from a group takes effect immediately (sockets dropped, history gone); the person's messages stay attributed; the last owner cannot leave or be removed; rejoining needs a new invite. | user |
+| D-34 | Removal from a group takes effect immediately (sockets dropped, history gone); the person's messages stay attributed. Leaving is always allowed, and when the last member leaves the group and its messages are deleted with it. Rejoining needs a member or admin to add you again. | user |
 
 ## Added 2026-12-14 (feature requests)
 
@@ -78,6 +78,7 @@ updated in the same commit.
 | D-50 | Provider tokens are stored in the database encrypted with AES-256-GCM under a key in `deploy/.env` (`TOKEN_ENC_KEY`, with a key id for rotation). The console is write-only: it returns `{configured, updatedAt, last4}`, never the value; decryption happens only at call time and never reaches a log; a small CLI re-encrypts on key rotation; the audit log records changes without values. This protects DB dumps and backups, not a compromised root. | user |
 | D-51 | The $5 daily cap is an aggregate stop: when total agent spend for the day reaches it, new runs are refused and the console shows the halt with the runs behind it. Attribution per user is recorded for visibility only. Reset at UTC midnight. | user |
 | D-52 | Mentions are stored as spans (offset, length, user id) beside `message_mentions`; the display text is resolved from the account's current handle at render time, and an edit recomputes spans. A handle change rewrites nothing. | user |
+| D-53 | Group rights: creation needs only the creator (members optional); any member may add; removal is owner, a site admin who is a member, or self; there is no promotion; an emptied group is deleted. | user |
 
 ## Open
 
