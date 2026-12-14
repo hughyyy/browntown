@@ -85,7 +85,7 @@ export async function buildApp(config: AppConfig, deps: AppDeps): Promise<Fastif
           "https://static2.klipy.com",
         ],
         "media-src": ["'self'", "blob:"],
-        "connect-src": ["'self'", "ws:", "wss:"],
+        "connect-src": ["'self'", "ws:", "wss:", "https://api.klipy.com"],
         "font-src": ["'self'"],
         "object-src": ["'none'"],
         "base-uri": ["'self'"],

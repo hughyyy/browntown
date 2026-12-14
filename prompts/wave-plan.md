@@ -26,12 +26,10 @@ Kept current by the orchestrator. Facts marked with the worker report that owns 
 
 ## Open decisions (owner)
 
-1. **Klipy integration** — their docs require end-user-client requests; we proxy
-   server-side (`D-27`). Options: move the search call to the browser with a public key,
-   ask Klipy for written approval, or swap provider. Recommended: browser call, key from
-   `/api/config`, keep the adapter so a proxy can return.
-2. **Group avatars** — CHAT-SERVER added `POST/GET /api/conversations/:id/avatar`; confirm
-   the UI should expose it in W2/W3 or defer.
+1. ~~Klipy integration~~ — **decided by owner 2026-12-14**: search runs in the browser,
+   public key from `GET /api/config`, server proxy deleted (`D-27`).
+2. **Group avatars** — routes exist; the UI does not expose them yet. Deferred to W3 unless
+   the owner asks.
 3. **HEIC** — refused by this sharp build; iOS converts on upload. Amended in FR-17.
 
 ## Owner actions before deploy (Cloudflare dashboard)
