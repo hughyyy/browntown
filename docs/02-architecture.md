@@ -1,0 +1,188 @@
+# 02 — Architecture (proposed)
+
+Every choice here is a **proposal** unless `docs/00-decisions.md` says otherwise. The
+shape is deliberately boring: one service, one database, one proxy that already exists.
+
+## 1. Shape
+
+```
+browser (Vue 3 SPA)
+   │  HTTPS + WSS, same origin
+   ▼
+Traefik edge (existing, on the host)          /etc/traefik/dynamic/browntown.yml
+   │  http://browntown-app:3000
+   ▼
+app container (Node)  ── SQLite (WAL)  ── data/browntown.db
+   │                  └─ media files   ── data/media/…
+   ▼ shared volume (rw)
+stt container (faster-whisper worker) ── claims jobs from SQLite, writes transcripts
+```
+
+One origin serves the SPA, the JSON API, `/media/*` and `/ws`. Cookies therefore flow to
+every media request without signed URLs, and the edge needs a single route.
+
+## 2. Runtime
+
+| Element | Proposal | Why |
+|---------|----------|-----|
+| Language | TypeScript, strict | One language across server and client; the workspace already runs TS everywhere |
+| Server | Node 22 LTS + Fastify + `@fastify/websocket` | Mature WebSocket and multipart plugins, no framework novelty |
+| Database | SQLite via `better-sqlite3`, WAL, `synchronous=FULL` for message writes | Single box, single writer, ≤10 users; fsync before acknowledging a send |
+| Validation | `zod` at every boundary | Request bodies, WS frames, upload metadata |
+| Frontend | Vue 3 + Vite + Vue Router, `<script setup>`, no SSR | Same shape as `04-web-ui/ping`; the app is authenticated, so SEO is irrelevant |
+| State | Small composables + one reactive store module | No Pinia unless state actually outgrows it |
+| Styling | CSS custom properties per palette, `color-scheme` for mode | Themes must be swappable at runtime without a rebuild |
+| Media | `sharp` for images/thumbnails; `ffmpeg` for opus transcode + probing | Both are packaged in the app image |
+
+## 3. Data model
+
+Names match `CONTEXT.md`.
+
+```sql
+users(id, handle, display_name, password_hash, avatar_key, status_text,
+      is_admin, is_active, created_at, last_seen_at)
+sessions(id, user_id, token_hash, created_at, last_used_at, expires_at, user_agent)
+invites(code_hash, created_by, created_at, expires_at, used_by, used_at)
+conversations(id, kind, name, avatar_key, post_policy, is_archived,
+              created_by, created_at)
+conversation_members(conversation_id, user_id, role, joined_at,
+                     last_read_message_id, muted_until)
+messages(id, conversation_id, author_id, body, created_at, edited_at, deleted_at)
+attachments(id, message_id, kind, storage_key, mime, bytes, width, height,
+            duration_ms, created_at)
+transcriptions(attachment_id PK, status, text, language, engine, model,
+               confidence, error, attempts, started_at, finished_at)
+reactions(message_id, user_id, emoji, created_at)      -- PK(message_id,user_id,emoji)
+presence_events(id, user_id, state, at)                 -- rolling, pruned at 7 days
+push_subscriptions(id, user_id, endpoint, keys, created_at)
+messages_fts(body, transcript)                          -- FTS5 external-content table
+```
+
+Rules:
+
+- `conversations.kind='dm'` rows have exactly two members and a deterministic pair key
+  (`dm_key = min(user_id)||':'||max(user_id)`) so a pair can only ever have one DM.
+- `messages.deleted_at` is a tombstone shown as “message deleted”; attachments of a
+  deleted message are erased after 24 h.
+- `attachments.storage_key` never leaves the server; the API exposes `/media/:id`.
+- All timestamps are UTC ISO-8601 strings or integer epoch ms; pick one (epoch ms) and
+  never mix.
+
+## 4. API surface (REST, JSON)
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| POST | `/api/auth/login` | handle + password → session cookie |
+| POST | `/api/auth/logout` | revoke session |
+| POST | `/api/invites/:code/accept` | set handle + password from an invite |
+| GET | `/api/me` | profile, preferences, admin flag |
+| PATCH | `/api/me` | display name, status text, theme, transcript mode |
+| POST | `/api/me/avatar` | multipart, ≤5 MB |
+| GET | `/api/users?q=` | directory search (FR-8) |
+| GET | `/api/users/:id` | profile card + presence |
+| GET | `/api/conversations` | list with unread counts |
+| POST | `/api/conversations` | create group / channel |
+| PATCH | `/api/conversations/:id` | rename, avatar, members, post policy |
+| GET | `/api/conversations/:id/messages?before=` | history page |
+| POST | `/api/conversations/:id/messages` | send (text and/or attachment ids) |
+| PATCH/DELETE | `/api/messages/:id` | edit / delete |
+| POST | `/api/messages/:id/reactions` | toggle a reaction |
+| POST | `/api/uploads` | multipart → attachment id (unattached until a message references it) |
+| GET | `/media/:id` | authorized bytes, `Range` supported, long private cache |
+| POST | `/api/attachments/:id/transcription/retry` | re-enqueue a failed job |
+| GET | `/api/search?q=` | FTS across joined conversations |
+| GET | `/healthz` | liveness + DB check |
+
+Upload-then-reference keeps message sends atomic: bytes land first, the message row
+commits with attachment ids in one transaction.
+
+## 5. Realtime protocol
+
+`GET /ws` upgrades with the session cookie. Frames are JSON:
+
+```jsonc
+// server → client
+{"t":"hello","userId":7,"serverTime":1734100000000}
+{"t":"message.new","conversationId":12,"message":{...}}
+{"t":"message.updated","conversationId":12,"message":{...}}
+{"t":"message.deleted","conversationId":12,"messageId":991}
+{"t":"transcription.updated","attachmentId":55,"status":"done","text":"…"}
+{"t":"presence.changed","userId":7,"state":"away"}
+{"t":"typing","conversationId":12,"userId":7,"until":1734100003000}
+{"t":"read.updated","conversationId":12,"userId":7,"messageId":991}
+
+// client → server
+{"t":"typing","conversationId":12}
+{"t":"read","conversationId":12,"messageId":991}
+{"t":"presence","state":"online"}   // page visibility / idle transitions
+```
+
+Rules:
+
+- The server keeps a subscription set per socket (conversation ids); every broadcast is
+  filtered through `conversation_members`, never by client-side filtering alone.
+- Reconnect uses exponential backoff (1 s → 30 s) and then `GET /conversations/:id/messages?after=`
+  to close the gap; a dropped socket never loses messages because history is REST.
+- Typing and presence events are not persisted (presence transitions are, in
+  `presence_events`, for the "last seen" line only).
+
+## 6. Voice pipeline
+
+```
+MediaRecorder (audio/webm;codecs=opus, 48 kHz mono)
+  → POST /api/uploads                      bytes stored, ffprobe → duration
+  → message row commits                    "Transcribing…" state appears
+  → transcriptions row (status=pending)
+  → stt worker claims one job at a time
+      ffmpeg -i in.webm -c:a libopus -b:a 32k out.ogg     (single copy served)
+  → faster-whisper (model per O-5), language auto
+  → transcriptions row (status=done, text)
+  → WS "transcription.updated" to members of the conversation
+```
+
+- Raw upload is deleted after transcode; only the normalised `.ogg` is stored.
+- Job claiming is a single `UPDATE … WHERE status='pending' RETURNING *` — safe with one
+  worker and safe if a second is ever added.
+- A failed job records the error and stays retryable by hand (FR-38).
+
+## 7. Authorization invariants
+
+1. Every message read goes through a membership join; there is no query that returns
+   message bodies without one.
+2. Media bytes are served only to members of the message's conversation; the response is
+   `Cache-Control: private, max-age=31536000, immutable` (ids are unguessable UUIDs, but
+   authorization is still enforced per request).
+3. Editing and deleting are restricted to the author; deletion is additionally allowed
+   for admins.
+4. Channel membership is not implied by visibility: a user sees the channel in the
+   directory, and only sees history after joining.
+5. A removed member's WS subscriptions are dropped in the same transaction as removal.
+
+## 8. Security notes
+
+| Concern | Position |
+|---------|----------|
+| Passwords | argon2id (`m=19456, t=2, p=1`), 12-char minimum, no composition rules |
+| Sessions | 256-bit random token, SHA-256 stored, httpOnly + Secure + SameSite=Lax, 30-day sliding |
+| CSRF | SameSite=Lax plus `Origin` check on all non-GET requests |
+| Login abuse | 10 attempts / 15 min per handle + per IP, constant-time compare |
+| Headers | CSP `default-src 'self'`, `nosniff`, `frame-ancestors 'none'`, HSTS |
+| Uploads | magic-byte check, extension ignored, SVG rejected, images re-encoded |
+| Rate limits | messages 30/min/user, uploads 20/hour/user, search 30/min/user |
+| Secrets | `.env` on the host (0600), never in git; no secret in the image |
+
+## 9. Milestones
+
+| # | Milestone | Definition of done |
+|---|-----------|--------------------|
+| M1 | Walking skeleton | Compose stack up on the host, Traefik route, login, one DM, WS delivery, `/healthz` green |
+| M2 | Conversations | Groups, members, channel directory, unread counts, history pagination |
+| M3 | Media | Image upload + thumbnail + lightbox, GIF, voice record/play, authorization tests |
+| M4 | Transcription | STT worker, job queue, transcript UI with all three modes |
+| M5 | Surface | Search, reactions, typing, edit/delete, themes, avatars, presence, admin screens |
+| M6 | Hardening | Backups rehearsed, rate limits, CSP, accessibility pass, PWA install |
+
+## 10. Open architecture questions
+
+Tracked as `O-2` … `O-16` in `docs/00-decisions.md`. Nothing in this document is
+agreed until the corresponding round is answered.
