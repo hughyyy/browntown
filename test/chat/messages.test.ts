@@ -400,3 +400,70 @@ test("message sends are rate limited per user", async (t) => {
   });
   assert.equal(unaffected.statusCode, 201, "the limit is keyed by user, not by address");
 });
+
+test("message pages carry each attachment's transcription state", async (t) => {
+  const h = await makeHarness();
+  t.after(() => h.close());
+  const owner = seedUser(h, { handle: "owner" });
+  const conversationId = await createGroup(h, owner, "Voices", []);
+
+  const pending = seedAttachment(h, owner.id, "voice");
+  const done = seedAttachment(h, owner.id, "voice");
+  const failed = seedAttachment(h, owner.id, "voice");
+  const image = seedAttachment(h, owner.id, "image");
+  h.db.run(
+    `INSERT INTO transcriptions (attachment_id, status, attempts)
+     VALUES (?, 'pending', 0)`,
+    pending,
+  );
+  h.db.run(
+    `INSERT INTO transcriptions (attachment_id, status, text, language, confidence, attempts)
+     VALUES (?, 'done', 'hello from the audio', 'en', 0.91, 1)`,
+    done,
+  );
+  h.db.run(
+    `INSERT INTO transcriptions (attachment_id, status, error, attempts)
+     VALUES (?, 'failed', 'model crashed', 3)`,
+    failed,
+  );
+
+  const sent = await api(h, owner, "POST", `/api/conversations/${conversationId}/messages`, {
+    body: "listen",
+    attachmentIds: [pending, done, failed, image],
+  });
+  assert.equal(sent.statusCode, 201);
+  const messageId = sent.json<{ message: MessageShape }>().message.id;
+
+  const page = await api(h, owner, "GET", `/api/conversations/${conversationId}/messages`);
+  assert.equal(page.statusCode, 200);
+  const [message] = page.json<{ messages: MessageShape[] }>().messages;
+  const byId = new Map((message?.attachments ?? []).map((row) => [row.id, row]));
+  assert.deepEqual(byId.get(pending)?.transcription, {
+    status: "pending",
+    text: null,
+    language: null,
+    confidence: null,
+  });
+  assert.deepEqual(byId.get(done)?.transcription, {
+    status: "done",
+    text: "hello from the audio",
+    language: "en",
+    confidence: 0.91,
+  });
+  assert.equal(byId.get(failed)?.transcription?.status, "failed");
+  assert.equal(byId.get(image)?.transcription, null);
+
+  // A deleted message leaves the page, so its attachments (and transcripts)
+  // have no DTO to carry; the rows stay for `D-10`.
+  const deleted = await api(h, owner, "DELETE", `/api/messages/${messageId}`);
+  assert.equal(deleted.statusCode, 200);
+  const after = await api(h, owner, "GET", `/api/conversations/${conversationId}/messages`);
+  assert.deepEqual(after.json<{ messages: MessageShape[] }>().messages, []);
+  const kept = h.db.get<{ count: number }>(
+    `SELECT COUNT(*) AS count FROM transcriptions WHERE attachment_id IN (?, ?, ?)`,
+    pending,
+    done,
+    failed,
+  );
+  assert.equal(kept?.count, 3);
+});

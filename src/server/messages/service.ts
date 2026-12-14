@@ -11,7 +11,13 @@
  * FTS row commit together, and the `message.new` frame is published afterwards
  * (`NFR-6`).
  */
-import type { Attachment, AttachmentKind, Message, Reaction } from "../../shared/types.js";
+import type {
+  Attachment,
+  AttachmentKind,
+  Message,
+  Reaction,
+  TranscriptionStatus,
+} from "../../shared/types.js";
 import type { ConversationService } from "../conversations/service.js";
 import type { Db, SqlValue } from "../db.js";
 import { AppError } from "../errors.js";
@@ -40,9 +46,31 @@ export interface PageInput {
   limit?: number;
 }
 
+/** Transcription state a fresh device needs to render a voice note immediately. */
+export interface AttachmentTranscription {
+  status: TranscriptionStatus;
+  text: string | null;
+  language: string | null;
+  confidence: number | null;
+}
+
+export interface MessageAttachment extends Attachment {
+  /** Null for images/GIFs and while no `transcriptions` row exists. */
+  transcription: AttachmentTranscription | null;
+}
+
+/**
+ * The message DTO as this module builds it: the shared `Message` plus per-attachment
+ * transcription state. Frames stay `Message` (the protocol schema strips the extra
+ * field); the REST surfaces carry it so a reload does not wait for a live frame.
+ */
+export interface MessageView extends Omit<Message, "attachments"> {
+  attachments: MessageAttachment[];
+}
+
 export interface MessagePage {
   /** Ordered as queried: newest first for `before`/default, oldest first for `after`. */
-  messages: Message[];
+  messages: MessageView[];
   hasMore: boolean;
 }
 
@@ -52,12 +80,12 @@ export interface DeleteResult {
 }
 
 export interface MessageService {
-  send(authorId: number, conversationId: number, input: SendInput): Message;
-  edit(authorId: number, messageId: number, body: string): Message;
+  send(authorId: number, conversationId: number, input: SendInput): MessageView;
+  edit(authorId: number, messageId: number, body: string): MessageView;
   softDelete(actorId: number, messageId: number): DeleteResult;
   page(viewerId: number, conversationId: number, input: PageInput): MessagePage;
   /** Returns the message with its aggregated reactions after the toggle. */
-  toggleReaction(userId: number, messageId: number, emoji: string): Message;
+  toggleReaction(userId: number, messageId: number, emoji: string): MessageView;
 }
 
 export interface MessageServiceOptions {
@@ -100,6 +128,14 @@ interface ReactionRow {
   message_id: number;
   user_id: number;
   emoji: string;
+}
+
+interface TranscriptionDbRow {
+  attachment_id: number;
+  status: TranscriptionStatus;
+  text: string | null;
+  language: string | null;
+  confidence: number | null;
 }
 
 function placeholders(count: number): string {
@@ -146,8 +182,8 @@ export function createMessageService(options: MessageServiceOptions): MessageSer
     return row;
   }
 
-  /** Batch-loads attachments, mentions and reactions for a set of message rows. */
-  function loadMessages(rows: MessageDbRow[]): Message[] {
+  /** Batch-loads attachments (with transcription state), mentions and reactions. */
+  function loadMessages(rows: MessageDbRow[]): MessageView[] {
     if (rows.length === 0) return [];
     const ids = rows.map((row) => row.id);
     const ph = placeholders(ids.length);
@@ -160,7 +196,26 @@ export function createMessageService(options: MessageServiceOptions): MessageSer
         ORDER BY id`,
       ...ids,
     );
-    const attachmentsByMessage = new Map<number, Attachment[]>();
+    const transcriptions = new Map<number, AttachmentTranscription>();
+    if (attachmentRows.length > 0) {
+      const attachmentIds = attachmentRows.map((row) => row.id);
+      const transcriptionPh = placeholders(attachmentIds.length);
+      for (const row of db.all<TranscriptionDbRow>(
+        `SELECT attachment_id, status, text, language, confidence
+           FROM transcriptions
+          WHERE attachment_id IN (${transcriptionPh})`,
+        ...attachmentIds,
+      )) {
+        transcriptions.set(row.attachment_id, {
+          status: row.status,
+          text: row.text,
+          language: row.language,
+          confidence: row.confidence,
+        });
+      }
+    }
+
+    const attachmentsByMessage = new Map<number, MessageAttachment[]>();
     for (const row of attachmentRows) {
       if (row.message_id === null) continue; // drafts never appear here
       const attachments = attachmentsByMessage.get(row.message_id) ?? [];
@@ -173,6 +228,7 @@ export function createMessageService(options: MessageServiceOptions): MessageSer
         height: row.height,
         durationMs: row.duration_ms,
         url: `/media/${row.id}`,
+        transcription: transcriptions.get(row.id) ?? null,
       });
       attachmentsByMessage.set(row.message_id, attachments);
     }
@@ -282,7 +338,7 @@ export function createMessageService(options: MessageServiceOptions): MessageSer
     }
   }
 
-  function send(authorId: number, conversationId: number, input: SendInput): Message {
+  function send(authorId: number, conversationId: number, input: SendInput): MessageView {
     const context = conversations.assertMember(conversationId, authorId);
     const { conversation } = context;
     if (conversation.isArchived && !context.isAdmin) {
@@ -357,7 +413,7 @@ export function createMessageService(options: MessageServiceOptions): MessageSer
     return message;
   }
 
-  function edit(authorId: number, messageId: number, body: string): Message {
+  function edit(authorId: number, messageId: number, body: string): MessageView {
     const row = readMessageRow(messageId);
     if (row.deleted_at !== null) throw new AppError("not_found", "Not found", 404);
     const context = conversations.assertMember(row.conversation_id, authorId);
@@ -459,7 +515,7 @@ export function createMessageService(options: MessageServiceOptions): MessageSer
     return { messages: loadMessages(hasMore ? rows.slice(0, limit) : rows), hasMore };
   }
 
-  function toggleReaction(userId: number, messageId: number, emoji: string): Message {
+  function toggleReaction(userId: number, messageId: number, emoji: string): MessageView {
     validateReactionEmoji(emoji);
     const row = readMessageRow(messageId);
     if (row.deleted_at !== null) throw new AppError("not_found", "Not found", 404);

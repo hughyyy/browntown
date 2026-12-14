@@ -61,7 +61,17 @@ export interface MessageShape {
   createdAt: number;
   editedAt: number | null;
   deletedAt: number | null;
-  attachments: { id: number; kind: string; url: string }[];
+  attachments: {
+    id: number;
+    kind: string;
+    url: string;
+    transcription: {
+      status: string;
+      text: string | null;
+      language: string | null;
+      confidence: number | null;
+    } | null;
+  }[];
   mentions: number[];
   reactions: { emoji: string; userIds: number[] }[];
 }
