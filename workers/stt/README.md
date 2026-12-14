@@ -86,6 +86,22 @@ The image runs as uid 1000 (`stt`) — the app container's `node` user is also
 uid 1000, so the shared `data/` volume stays writable by both. `/models` must
 be writable by uid 1000 for the first (and any upgrade) model download.
 
+## Deploy
+
+`deploy/compose.yaml` runs this as the `stt` service (`browntown-stt:${GIT_SHA}`,
+built from this directory): no `suite-edge` network — only the shared `./data`
+volume at `/data` (`DATABASE_PATH=/data/browntown.db`, `MEDIA_DIR=/data/media`);
+`depends_on: app` healthy; `restart: unless-stopped`; JSON logs capped at
+10 MB × 3; healthcheck is an import check (`python -c "import faster_whisper"`),
+a liveness probe — the model loads lazily in the main process. `MODEL`, `DEVICE`,
+`COMPUTE_TYPE`, `POLL_MS` are overridable from `.env` (see `.env.example`); the
+other variables are set literally.
+
+The model cache is `HF_HOME=/models` **inside** the container and not yet
+persisted: every fresh container re-downloads ~464 MB (small int8) from Hugging
+Face on first start. Mount a volume at `/models` (owned by uid 1000) to keep the
+cache across deploys.
+
 ## Tests
 
 From the repo root, with the venv's pytest:
