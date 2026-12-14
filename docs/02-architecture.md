@@ -1,7 +1,8 @@
-# 02 — Architecture (proposed)
+# 02 — Architecture
 
-Every choice here is a **proposal** unless `docs/00-decisions.md` says otherwise. The
-shape is deliberately boring: one service, one database, one proxy that already exists.
+Settled 2026-12-14. Every choice below is backed by a `D-*` in
+`docs/00-decisions.md`. The shape is deliberately boring: one service, one database, one
+proxy that already exists.
 
 ## 1. Shape
 
@@ -23,16 +24,18 @@ every media request without signed URLs, and the edge needs a single route.
 
 ## 2. Runtime
 
-| Element | Proposal | Why |
-|---------|----------|-----|
+| Element | Choice | Why |
+|---------|--------|-----|
 | Language | TypeScript, strict | One language across server and client; the workspace already runs TS everywhere |
 | Server | Node 22 LTS + Fastify + `@fastify/websocket` | Mature WebSocket and multipart plugins, no framework novelty |
 | Database | SQLite via `better-sqlite3`, WAL, `synchronous=FULL` for message writes | Single box, single writer, ≤10 users; fsync before acknowledging a send |
 | Validation | `zod` at every boundary | Request bodies, WS frames, upload metadata |
 | Frontend | Vue 3 + Vite + Vue Router, `<script setup>`, no SSR | Same shape as `04-web-ui/ping`; the app is authenticated, so SEO is irrelevant |
 | State | Small composables + one reactive store module | No Pinia unless state actually outgrows it |
-| Styling | CSS custom properties per palette, `color-scheme` for mode | Themes must be swappable at runtime without a rebuild |
+| Styling | `vuedemonde`'s `theme.css` + `[data-theme]`, six pairs in the switcher | Own library, 24 themes, same convention as ping/WatchDog (`D-31`) |
 | Media | `sharp` for images/thumbnails; `ffmpeg` for opus transcode + probing | Both are packaged in the app image |
+| GIF search | Klipy behind a `GifProvider` adapter, key server-side | Provider choice stays reversible (`D-27`) |
+| Speech | `faster-whisper` `small` int8 behind a `Transcriber` adapter | Local by default, hosted engine (e.g. xAI) later (`D-25`) |
 
 ## 3. Data model
 
@@ -41,32 +44,36 @@ Names match `CONTEXT.md`.
 ```sql
 users(id, handle, display_name, password_hash, avatar_key, status_text,
       is_admin, is_active, created_at, last_seen_at)
-sessions(id, user_id, token_hash, created_at, last_used_at, expires_at, user_agent)
+sessions(id, user_id, token_hash, created_at, last_used_at, expires_at,
+         revoked_at, user_agent)
 invites(code_hash, created_by, created_at, expires_at, used_by, used_at)
 conversations(id, kind, name, avatar_key, post_policy, is_archived,
               created_by, created_at)
 conversation_members(conversation_id, user_id, role, joined_at,
                      last_read_message_id, muted_until)
 messages(id, conversation_id, author_id, body, created_at, edited_at, deleted_at)
+message_mentions(message_id, user_id)                   -- PK(message_id,user_id)
 attachments(id, message_id, kind, storage_key, mime, bytes, width, height,
-            duration_ms, created_at)
+            duration_ms, created_at)                    -- kind ∈ image|gif|voice
 transcriptions(attachment_id PK, status, text, language, engine, model,
                confidence, error, attempts, started_at, finished_at)
-reactions(message_id, user_id, emoji, created_at)      -- PK(message_id,user_id,emoji)
-presence_events(id, user_id, state, at)                 -- rolling, pruned at 7 days
-push_subscriptions(id, user_id, endpoint, keys, created_at)
-messages_fts(body, transcript)                          -- FTS5 external-content table
+reactions(message_id, user_id, emoji, created_at)       -- PK(message_id,user_id,emoji)
+presence_events(id, user_id, state, at)                -- rolling, pruned at 7 days
+push_subscriptions(id, user_id, endpoint, keys, created_at)  -- v2
+messages_fts(body)                                     -- FTS5, body + transcript text
 ```
 
 Rules:
 
 - `conversations.kind='dm'` rows have exactly two members and a deterministic pair key
   (`dm_key = min(user_id)||':'||max(user_id)`) so a pair can only ever have one DM.
-- `messages.deleted_at` is a tombstone shown as “message deleted”; attachments of a
-  deleted message are erased after 24 h.
+- `messages.deleted_at` hides the message from every read path — chat, search, transcripts,
+  media. The row, body and attachment files are **retained**; nothing in the product can
+  reveal them (`D-10`, `D-30`).
+- The FTS row is deleted on soft delete, so deleted text never returns in search.
 - `attachments.storage_key` never leaves the server; the API exposes `/media/:id`.
-- All timestamps are UTC ISO-8601 strings or integer epoch ms; pick one (epoch ms) and
-  never mix.
+- Session revocation is `revoked_at`, checked on every request and on every WS frame.
+- All timestamps are integer epoch ms, UTC; never mix formats.
 
 ## 4. API surface (REST, JSON)
 
@@ -87,6 +94,11 @@ Rules:
 | POST | `/api/conversations/:id/messages` | send (text and/or attachment ids) |
 | PATCH/DELETE | `/api/messages/:id` | edit / delete |
 | POST | `/api/messages/:id/reactions` | toggle a reaction |
+| GET | `/api/sessions` | own sessions: device, last used |
+| DELETE | `/api/sessions/:id` | revoke a session; drops its sockets immediately |
+| POST | `/api/invites` | admin: mint a one-time invite link |
+| GET | `/api/gifs/search?q=` | Klipy search through the provider adapter |
+| GET | `/api/channels` | channel directory, readable by every registered user |
 | POST | `/api/uploads` | multipart → attachment id (unattached until a message references it) |
 | GET | `/media/:id` | authorized bytes, `Range` supported, long private cache |
 | POST | `/api/attachments/:id/transcription/retry` | re-enqueue a failed job |
@@ -110,6 +122,7 @@ commits with attachment ids in one transaction.
 {"t":"presence.changed","userId":7,"state":"away"}
 {"t":"typing","conversationId":12,"userId":7,"until":1734100003000}
 {"t":"read.updated","conversationId":12,"userId":7,"messageId":991}
+{"t":"session.revoked","sessionId":3}
 
 // client → server
 {"t":"typing","conversationId":12}
@@ -154,9 +167,14 @@ MediaRecorder (audio/webm;codecs=opus, 48 kHz mono)
    authorization is still enforced per request).
 3. Editing and deleting are restricted to the author; deletion is additionally allowed
    for admins.
-4. Channel membership is not implied by visibility: a user sees the channel in the
-   directory, and only sees history after joining.
+4. Channel history is readable by any registered user; the membership row (created when
+   the channel is first opened) carries unread state and preferences, not access.
+   Archived channels refuse new messages but stay readable.
 5. A removed member's WS subscriptions are dropped in the same transaction as removal.
+6. Admins have no extra read path: every admin request runs the same membership check as
+   anyone else's (`D-30`). Shell and database access is documented break-glass.
+7. A soft-deleted message is invisible to author, members, admins and search; its files
+   stay on disk but no route serves them (`D-10`).
 
 ## 8. Security notes
 
@@ -169,6 +187,8 @@ MediaRecorder (audio/webm;codecs=opus, 48 kHz mono)
 | Headers | CSP `default-src 'self'`, `nosniff`, `frame-ancestors 'none'`, HSTS |
 | Uploads | magic-byte check, extension ignored, SVG rejected, images re-encoded |
 | Rate limits | messages 30/min/user, uploads 20/hour/user, search 30/min/user |
+| Admin access | none beyond ordinary membership; break-glass is shell/DB, documented (`D-30`) |
+| Deletion | hidden from every read path; row, body and files retained (`D-10`) |
 | Secrets | `.env` on the host (0600), never in git; no secret in the image |
 
 ## 9. Milestones
@@ -180,9 +200,10 @@ MediaRecorder (audio/webm;codecs=opus, 48 kHz mono)
 | M3 | Media | Image upload + thumbnail + lightbox, GIF, voice record/play, authorization tests |
 | M4 | Transcription | STT worker, job queue, transcript UI with all three modes |
 | M5 | Surface | Search, reactions, typing, edit/delete, themes, avatars, presence, admin screens |
-| M6 | Hardening | Backups rehearsed, rate limits, CSP, accessibility pass, PWA install |
+| M6 | Hardening | Restore rehearsed from the workstation backup, health probe live, rate limits, CSP, accessibility pass, PWA install |
 
-## 10. Open architecture questions
+## 10. Remaining choices
 
-Tracked as `O-2` … `O-16` in `docs/00-decisions.md`. Nothing in this document is
-agreed until the corresponding round is answered.
+Product decisions are closed in `docs/00-decisions.md`. What is left is implementation
+detail with no product consequence: the alert webhook vendor, which six palette pairs the
+switcher ships, PWA icons and branding, invite-link copy, and Klipy attribution wording.

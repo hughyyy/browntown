@@ -6,8 +6,8 @@ a shared Linode box behind an existing Traefik edge.
 ## Entry points
 
 1. `docs/01-requirements.md` — what the product must do.
-2. `docs/00-decisions.md` — what has been decided (`D-*`) and what has not (`O-*`).
-3. `docs/02-architecture.md` — the proposed shape; update it when a decision changes it.
+2. `docs/00-decisions.md` — the settled decisions (`D-01` … `D-34`); nothing is open.
+3. `docs/02-architecture.md` — the settled shape; update it when a decision changes it.
 4. `docs/03-hosting.md` — the host, its edge proxy and its conventions.
 
 ## Conventions

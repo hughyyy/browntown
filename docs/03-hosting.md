@@ -68,15 +68,28 @@ The working pattern, from `/opt/ttb/compose.yaml` and `dynamic/ttb.yml` `[V]`:
 |------|-------|
 | Compose project | `/opt/browntown` (`app` + `stt`), joins `suite-edge` |
 | Data | `/opt/browntown/data` — `browntown.db`, `media/`, `logs/` |
-| Image | `browntown-app:<git-sha>` built on the host or pulled from a registry (O-14) |
-| Route | `/etc/traefik/dynamic/browntown.yml` |
-| Certificate | depends on O-1: Cloudflare Origin cert (proxied) or `le` DNS-01 (direct) |
-| Health | `/healthz` polled by the compose healthcheck |
-| Backup | nightly SQLite `.backup` + media manifest off-box (O-11) |
+| Source | `/opt/browntown` is a git clone; `deploy.sh` = `git pull` → `compose build` → `up -d`, image tagged with the git sha, dirty tree refused (`D-17`) |
+| Route | `/etc/traefik/dynamic/browntown.yml`, modelled on `ttb.yml`: CF-only IP allowlist + security headers + `tls: {}` |
+| Certificate | Cloudflare Origin Certificate at `dynamic/certs/browntown.pem` / `.key` (0600) |
+| Health | `/healthz` polled by the compose healthcheck and by a workstation cron (`D-19`) |
+| Backup | nightly `sqlite3 .backup` + media rsync, pulled from the workstation, age-encrypted (`D-16`) |
 
-## 5. Cost
+## 5. Activation steps (manual, in the Cloudflare dashboard)
 
-Incremental cost of BrownTown on this host: **$0** — CPU, memory, disk and transfer are
-already paid for, and 5 TB/month of transfer dwarfs a ten-person chat. Object Storage
-(if chosen in O-4) starts at the smallest bucket tier; a new domain (O-1) is the only
-likely new line item.
+1. `browntown.timetobrown.men` → A `172.105.177.160` and AAAA
+   `2400:8907::2000:4cff:fe94:853b`, **proxied**.
+2. Cloudflare → SSL/TLS → Origin Server → create an Origin Certificate for
+   `browntown.timetobrown.men`, install as `dynamic/certs/browntown.{pem,key}`.
+3. Set the zone's SSL mode to Full (strict) if it is not already, since `ttb` already
+   relies on that.
+4. Add the route file; Traefik reloads on write.
+
+Cloudflare's proxy terminates idle WebSockets, so the client heartbeat is 25 s. Uploads
+stay under 25 MB, well inside the proxy's request limit.
+
+## 6. Cost
+
+Incremental cost of BrownTown on this host: **$0**. CPU, memory, disk and transfer are
+already paid for; media lives on the local disk (`D-24`); the hostname is a subdomain of a
+zone already proxied by Cloudflare (`D-15`); Klipy's key is free (`D-27`). The only new
+spend would be a hosted transcription engine if one is ever swapped in (`D-25`).

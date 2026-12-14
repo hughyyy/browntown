@@ -4,16 +4,19 @@ Self-hosted, lightweight chat for one private group: direct messages, group chat
 channels, with text, emoji, images, GIFs and voice notes — voice notes transcribed
 automatically and transcriptions shown the way each reader prefers.
 
-Status: **specification stage** (2026-12-14). No application code yet.
+Status: **decisions settled** (2026-12-14). No application code yet; the next milestone
+is the walking skeleton (M1 in `docs/02-architecture.md`).
+
+Every product decision is closed: `docs/00-decisions.md` (`D-01` … `D-34`).
 
 ## Where things are
 
 | File | What it holds |
 |------|---------------|
 | `docs/01-requirements.md` | Functional and non-functional requirements, `FR-*` / `NFR-*` |
-| `docs/02-architecture.md` | Proposed system shape, data model, protocol (not yet agreed) |
+| `docs/02-architecture.md` | Settled system shape, data model, protocol, milestones |
 | `docs/03-hosting.md` | The Linode host as observed, and the deployment idiom it already runs |
-| `docs/00-decisions.md` | Decision log: settled `D-*`, open `O-*` |
+| `docs/00-decisions.md` | Decision log — all 34 settled (`D-01` … `D-34`), no open product questions |
 | `CONTEXT.md` | Domain vocabulary — read this before naming anything |
 
 ## Running

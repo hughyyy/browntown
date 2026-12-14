@@ -1,7 +1,7 @@
 # 01 — Requirements
 
-Status: draft, 2026-12-14. Requirement IDs are stable and are referenced from commits.
-Decisions that gate a requirement are named inline (`O-*` → `docs/00-decisions.md`).
+Status: settled 2026-12-14. Requirement IDs are stable and are referenced from commits.
+Every requirement traces to a decision in `docs/00-decisions.md` (`D-*`).
 
 ## 1. Product
 
@@ -27,7 +27,7 @@ Every registered user is a member. Admin is a flag on the user row.
 
 | ID | Requirement |
 |----|-------------|
-| FR-1 | Accounts are created by an admin (invite), never by open self-registration. Creating an account yields a one-time invite link the user redeems to set a password. (`O-4`) |
+| FR-1 | Accounts are created by an admin (invite), never by open self-registration. Creating an account yields a one-time invite link the user redeems to set a password (`D-22`). |
 | FR-2 | Login with handle + password; logout; sessions survive a browser restart for 30 days, sliding. |
 | FR-3 | A user can change their own password; an admin can reset anyone's. |
 | FR-4 | A user can set a display name (1–32 chars, any script, not unique). Handle is immutable. |
@@ -36,6 +36,7 @@ Every registered user is a member. Admin is a flag on the user row.
 | FR-7 | Any registered user can open another user's profile card: avatar, display name, handle, status message, presence, and actions (message, add to group). |
 | FR-8 | Any registered user can search the directory by display name or handle, prefix and substring, debounced, capped at 20 results. The directory contains exactly the registered users — no outside contacts. |
 | FR-9 | Presence is one of `online`, `away`, `offline`, shown as a dot on the avatar and in the profile card. Derived from the live connection, never hand-set. |
+| FR-39 | Sessions are multi-device. Settings lists active sessions (device, last used) and revokes any of them; revoking drops that session's sockets immediately. Changing the password revokes every other session (`D-23`). |
 
 ### Presence rules
 
@@ -56,22 +57,23 @@ subject, plus everyone for channel participants.
 | FR-11 | Any member can create a group: name (1–64 chars), optional avatar, initial members chosen from the directory. The creator is owner. |
 | FR-12 | A group owner can add and remove members, promote members to owner, rename the group, and set its avatar. Removed members lose history access immediately. |
 | FR-13 | Conversation list shows DMs, groups and channels sorted by last activity, each with unread count, last message preview (text, or “🎤 Voice message”, “📷 Photo”, “GIF”), and presence for DMs. |
-| FR-14 | Read cursor per member per conversation drives unread counts and the “new messages” divider. Per-message read receipts are out of scope (`O-8`). |
+| FR-14 | Read cursor per member per conversation drives unread counts and the “new messages” divider. Per-message read receipts are out of scope (`D-28`). |
 
 ## 5. Messages
 
 | ID | Requirement |
 |----|-------------|
 | FR-15 | Send text up to 8,000 characters with emoji, plus an optional attachment. Consecutive messages from one author within 5 minutes group visually. |
+| FR-40 | `@handle` autocompletes from the conversation's members while typing; sent mentions render as profile links and flag the conversation unread for the mentioned user until they read it (`D-11`). |
 | FR-16 | Emoji entry via the OS keyboard and a built-in picker with search and a recently-used row. Rendering uses the platform emoji font — no image sprites. |
 | FR-17 | Attach up to 4 images per message (JPEG/PNG/WebP/HEIC, ≤25 MB each); the server strips EXIF, re-encodes to WebP, and generates a thumbnail and a click-to-full-size view. |
-| FR-18 | Send a GIF: upload (GIF/WebP, ≤25 MB, animation preserved) or paste a GIF URL the server unfurls into an inline embed. Provider-backed GIF search is out of scope unless `O-7` says otherwise. |
+| FR-18 | Send a GIF: upload (GIF/WebP, ≤25 MB, animation preserved), paste a direct GIF URL (server downloads one copy, size-capped and validated), or search Klipy from the composer. The provider sits behind an adapter and its key stays server-side. |
 | FR-19 | Record a voice note in the composer (press to start, press to stop and send, explicit cancel discards), up to 10 minutes, with live duration and a level meter. |
 | FR-20 | A sent voice note plays inline: play/pause, seek on a waveform, duration, playback speed (1× / 1.5× / 2×), and single-note playback — starting one pauses any other. |
-| FR-21 | Every voice note is queued for transcription on upload. Status is visible (`Transcribing…`, transcript, or `Transcription unavailable` + retry). Jobs are retried up to 3 times. (`O-6`) |
-| FR-22 | Transcript text is shown per the reader's transcript mode, with a per-message toggle that reveals/hides it immediately: `below` (default: transcript under the bubble), `on-play` (revealed while the note plays, then hidden), `hidden` (only via the toggle). The preference is per user and applies to every voice note (`O-6`). |
+| FR-21 | Every voice note is queued for transcription on upload. Status is visible (`Transcribing…`, transcript, or `Transcription unavailable` + retry). Jobs are retried up to 3 times. The engine is local faster-whisper behind an adapter, so a hosted engine (e.g. xAI) can be selected later without touching the queue or UI (`D-25`). |
+| FR-22 | Transcript text is shown per the reader's transcript mode, with a per-message toggle that reveals/hides it immediately: `on-play` (**default**: revealed while the note plays and for 10 s after it ends or pauses), `below` (always under the bubble), `hidden` (only via the toggle). The preference is per user and applies to every voice note; transcripts are searchable in every mode (`D-26`). |
 | FR-23 | History loads newest-first with cursor pagination; scrolling up fetches older pages; jump-to-unread and jump-to-message by id. |
-| FR-24 | A user can edit their own text message (marked “edited”, no edit history) and delete their own message (hard delete of the row, soft delete of attachments after 24 h). Admins can delete any message. |
+| FR-24 | A user can edit their own text message (“edited” marker, no edit history) and delete their own message. Delete hides it from chat, search, transcripts and media for everyone, while the row, body and media file are retained server-side; no product surface can reveal them (`D-10`, `D-30`). Admins can delete any message. |
 | FR-25 | Emoji reactions: a small fixed set plus the picker, one row per message, aggregated with counts and the reacting users' avatars on hover. |
 | FR-26 | Typing indicator in DMs and groups, throttled to one event per 3 s, expires after 6 s. Not shown in channels. |
 | FR-27 | Full-text search across conversations the user is a member of: message text and transcripts, filterable by conversation and author, ≤50 results, snippets highlighted. |
@@ -80,9 +82,9 @@ subject, plus everyone for channel participants.
 
 | ID | Requirement |
 |----|-------------|
-| FR-28 | Channels are visible and joinable by every registered user; they cannot be made private. |
-| FR-29 | An admin creates, renames and archives a channel; the creator picks whether posting is `everyone` or `admins`. Default: `admins` for announcement-shaped channels (`O-9`). |
-| FR-30 | Members of a channel see it in their conversation list; non-joined users see it in a “Channels” directory with a Join button. Joining is one click and marks it read up to now. |
+| FR-28 | Channels are readable by every registered user; they cannot be made private and need no invite. |
+| FR-29 | Only an admin creates, renames and archives a channel; posting is per channel (`everyone` or `admins`, default `admins`). Membership is implicit: opening a channel creates the membership row and starts unread from that point (`D-29`). |
+| FR-30 | Any registered user can open a channel and read its history; opening it creates the membership row so unread starts there. Channels not yet opened are listed in a “Channels” directory. |
 | FR-31 | Archived channels are read-only for everyone except admins, and hidden from the directory unless “show archived” is on. |
 
 ## 7. Interface
@@ -90,9 +92,9 @@ subject, plus everyone for channel participants.
 | ID | Requirement |
 |----|-------------|
 | FR-32 | Three-pane desktop layout (conversation list, message pane, optional details pane) collapsing to list → conversation → details on narrow screens. |
-| FR-33 | Theme = palette × mode. At least four palettes, each defined for light and dark, selectable independently; mode also offers `system`. Choice persists on the account, not just the device. (`O-13` for the palette set) |
+| FR-33 | Theme = palette × mode, from `vuedemonde`'s theme sheet: six light/dark pairs in the switcher, mode also offers `system`. Choice persists on the account, not just the device (`D-31`). |
 | FR-34 | The interface meets WCAG 2.2 AA for contrast in every palette/mode pair, is fully keyboard operable, and announces new messages politely to screen readers. |
-| FR-35 | Installable as a PWA on desktop and phone home screens; safe-area aware; offline shows the last cached conversation view with a “reconnecting” banner (`O-12`). |
+| FR-35 | Installable as a PWA on desktop and phone home screens; safe-area aware; offline shows the last cached conversation view with a “reconnecting” banner. Web Push notifications are deferred to v2 (`D-32`). |
 
 ## 8. Admin surface
 
@@ -106,20 +108,23 @@ subject, plus everyone for channel participants.
 
 | ID | Requirement |
 |----|-------------|
-| NFR-1 | **Transport security only.** Everything over TLS 1.2+; HSTS; no plaintext fallback. Data at rest is encrypted by the disk, not by the application. |
-| NFR-2 | **No end-to-end encryption.** The server can read message text and audio because search and transcription require it. This must be stated in the app's about/help copy, not implied away. |
+| NFR-1 | **Transport security.** Everything over TLS 1.2+ with HSTS and no plaintext fallback. At rest the disk is **not** provider-encrypted: SQLite and media are plaintext on `/opt/browntown/data`, and that is a stated tradeoff (`D-33`). |
+| NFR-2 | **No end-to-end encryption.** The server reads message text and audio because search and transcription require it; data at rest is plaintext on the host disk; backups are encrypted before they leave the box. This must be stated in the app's about copy, not implied away (`D-33`). |
 | NFR-3 | **Authorization on every read.** Message, attachment, transcript, search hit and presence event are all filtered by conversation membership at the source, not in the client. |
 | NFR-4 | **Capacity.** ≤10 registered users, ≤20 concurrent sockets, ≤50k messages, ≤20 GB media, ≤5 GB/month new media. Beyond that is a redesign, not a tuning exercise. |
 | NFR-5 | **Performance.** First contentful paint < 1.5 s on a home connection; conversation switch < 150 ms server-side; message send round trip < 300 ms within Australia; thumbnail < 200 KB. |
 | NFR-6 | **Availability.** Single box; target 99% monthly. A restart must not lose acknowledged messages (WAL + fsync before ack). |
-| NFR-7 | **Backups.** Nightly logical backup of the database plus media manifests; ≥14 days retention; restore rehearsed once before v1 (`O-11`). |
-| NFR-8 | **Operability.** One `docker compose up -d` deploy; `/healthz`; structured logs with request ids; no external SaaS dependency required to run. |
-| NFR-9 | **Upload safety.** Magic-byte validation, per-type size caps, EXIF stripped, SVG refused as an upload, `nosniff` on every media response, per-user rate limits. |
+| NFR-7 | **Backups.** Nightly `sqlite3 .backup` plus media rsync, pulled by the workstation over SSH, age-encrypted, 14 daily + 8 weekly; restore rehearsed before v1 (`D-16`). |
+| NFR-8 | **Operability.** `deploy.sh` from a git checkout on the host (`git pull` → build → `up -d`, sha-tagged images, forward-only migrations); `/healthz`; JSON logs to stdout; an external probe alerts after two consecutive failures; no external SaaS needed to run (`D-17`, `D-19`). |
+| NFR-9 | **Upload safety.** Magic-byte validation, per-type size caps, EXIF stripped, SVG refused, `nosniff` on every media response, per-user rate limits; only image, GIF and voice types are accepted in v1 (`D-04`). |
 | NFR-10 | **Accessibility & i18n.** English only; all strings centralised for later translation; UI works at 200% zoom. |
 | NFR-11 | **Browser support.** Current Chrome, Safari (iOS 16.4+), Firefox; MediaRecorder required for recording, with file-upload fallback. |
+| NFR-12 | **Bootstrap and recovery.** The first admin is created by a host CLI command that prints a one-time invite; no seeded credentials. The same command recovers a locked-out install (`D-18`). |
 
 ## 10. Out of scope for v1
 
-Voice/video calls, screen sharing, message threads, forwarding, disappearing messages,
-per-message read receipts, bots/webhooks, federation, multiple workspaces, native apps,
-SMS/email notifications, payments, message import from WhatsApp.
+Voice/video calls, screen sharing, message threads, forwarding, pinning, disappearing
+messages, per-message read receipts, generic file attachments, Web Push notifications (v2),
+admin moderation read access, revealing deleted messages, bots/webhooks, federation,
+multiple workspaces, native apps, SMS/email notifications, payments, message import from
+WhatsApp.

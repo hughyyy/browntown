@@ -15,10 +15,13 @@ One word per concept. Use these names in code, schema, API and UI copy.
 | **Channel** | Conversation every registered user can see and join; never private. Created by an admin. |
 | **Membership** | A user's row in a conversation: role (`owner`/`member`), join time, read cursor, mute/notification preference. |
 | **Message** | One posted item in a conversation: text, attachments, or both. Has an author, a send time and a stable id. |
-| **Attachment** | A stored file belonging to a message: `image`, `gif`, `voice` (or `file`). |
+| **Attachment** | A stored file belonging to a message: `image`, `gif` or `voice`. No generic file type in v1. |
 | **Voice note** | An attachment recorded in the client, stored as Opus, played inline. |
 | **Transcription** | The text produced from a voice note by the STT worker. Belongs to the attachment, not the message. |
-| **Transcript mode** | Per-user preference for where transcription text appears: `below` (always under the voice note), `on-play` (revealed while listening), `hidden` (revealed only by tapping the transcript button). |
+| **Transcript mode** | Per-user preference for where transcription text appears: `on-play` (default — revealed while the note plays and 10 s after), `below` (always under the voice note), `hidden` (revealed only by tapping the transcript button). |
 | **Channel post** | A message in a channel. Posting rights are per channel (`everyone` or `admins`). |
 | **Theme** | A named accent palette applied over `light` or `dark` mode. Persisted per user. |
 | **Read cursor** | The last message a member has seen in a conversation; drives unread counts. Not a per-message receipt. |
+| **Deleted message** | A message hidden from chat, search, transcripts and media for everyone. The row, body and files are retained server-side and no product surface reveals them. |
+| **Mention** | An `@handle` token in message text that links to the profile and flags the conversation unread for that user. |
+| **Session** | One signed-in device. Carries a hashed token, a last-used time and a revoke flag; revoking drops its sockets. |

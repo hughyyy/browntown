@@ -10,3 +10,8 @@ Versions follow semver once something is deployed.
 - 2026-12-14 — Initial specification: requirements (`docs/01-requirements.md`), proposed
   architecture (`docs/02-architecture.md`), host survey (`docs/03-hosting.md`), decision
   log (`docs/00-decisions.md`), vocabulary (`CONTEXT.md`).
+- 2026-12-14 — Two grilling rounds closed all 34 product decisions: hostname
+  `browntown.timetobrown.men`, Node/Fastify/SQLite/Vue stack, invite-only accounts,
+  host-disk media, local faster-whisper behind an adapter, `on-play` transcript default,
+  Klipy behind an adapter, membership-only authorization, app-level pull backups, PWA in v1.
+  Requirements and architecture updated to match; no open questions remain.
