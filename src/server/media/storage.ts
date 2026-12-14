@@ -6,6 +6,9 @@
  * EXIF orientation; the original upload is never stored. Inputs are accepted
  * by magic bytes only — the client's filename and Content-Type are ignored,
  * and SVG is never an image here.
+ *
+ * Voice notes are the exception: they arrive already normalised by ffmpeg, so
+ * `putFile` stores them verbatim under the same month bucket.
  */
 import { randomUUID } from "node:crypto";
 import { createReadStream, mkdirSync } from "node:fs";
@@ -35,8 +38,20 @@ export interface MediaObject {
   size: number;
 }
 
+/** A stored non-image file: bytes are kept as uploaded, never re-encoded. */
+export interface StoredFile {
+  /** Relative storage key; never send it to a client. */
+  key: string;
+  mime: string;
+  bytes: number;
+}
+
 export interface MediaStore {
   putImage(buffer: Buffer, kind: ImageKind): Promise<StoredImage>;
+  /** Stores `buffer` unchanged at `<yyyymm>/<uuid>.<ext>` (voice notes, `D-24`). */
+  putFile(buffer: Buffer, ext: string, mime: string): Promise<StoredFile>;
+  /** The thumbnail key `putImage` wrote for a key it returned. */
+  thumbKeyOf(key: string): string;
   /** Resolves a storage key to bytes, or null when the key is wrong/absent. */
   openMedia(key: string): Promise<MediaObject | null>;
 }
@@ -58,6 +73,11 @@ const ACCEPTED_MIME: Record<string, true> = {
   "image/heif": true,
   "image/avif": true,
 };
+
+/** `ogg` or `.ogg`: a short suffix, never a path fragment. */
+const EXTENSION = /^\.?([a-z0-9]{1,8})$/;
+/** The stored MIME is echoed into a response header, so it stays a MIME. */
+const MIME = /^[a-z]+\/[a-z0-9.+*-]+$/;
 
 const MIME_BY_EXTENSION: Record<string, string> = {
   ".webp": "image/webp",
@@ -135,6 +155,27 @@ export function createMediaStore(options: { dir: string }): MediaStore {
         height: main.height,
         thumbKey,
       };
+    },
+
+    async putFile(buffer: Buffer, ext: string, mime: string): Promise<StoredFile> {
+      if (buffer.length === 0) throw new Error("putFile: empty input");
+      const match = EXTENSION.exec(ext.toLowerCase());
+      if (match === null) throw new Error(`putFile: invalid extension ${ext}`);
+      if (!MIME.test(mime)) throw new Error(`putFile: invalid mime ${mime}`);
+
+      const bucket = monthBucket(new Date());
+      const key = `${bucket}/${randomUUID()}.${match[1]}`;
+      const dir = join(root, bucket);
+      mkdirSync(dir, { recursive: true });
+      await writeFile(join(root, key), buffer);
+      return { key, mime, bytes: buffer.byteLength };
+    },
+
+    thumbKeyOf(key: string): string {
+      const extension = extname(key);
+      return extension === ""
+        ? `${key}.thumb`
+        : `${key.slice(0, -extension.length)}.thumb${extension}`;
     },
 
     async openMedia(key: string): Promise<MediaObject | null> {
