@@ -12,11 +12,13 @@
     "dev:client": "vite",
     "build:client": "vite build",
     "build:server": "esbuild src/server/index.ts --bundle --platform=node --format=esm --target=node24 --packages=external --outfile=dist/server/index.js",
-    "build": "npm run build:client && npm run build:server",
+    "build": "npm run build:client && npm run build:server && npm run build:cli",
     "start": "node dist/server/index.js",
     "typecheck": "tsc -p tsconfig.server.json --noEmit && vue-tsc -p tsconfig.client.json --noEmit",
     "test": "node --import tsx --test test/**/*.test.ts",
-    "admin:create": "tsx src/server/cli/create-admin.ts"
+    "admin:create": "node dist/server/create-admin.js",
+    "build:cli": "esbuild src/server/cli/create-admin.ts --bundle --platform=node --format=esm --target=node24 --packages=external --outfile=dist/server/create-admin.js",
+    "admin:create:dev": "tsx src/server/cli/create-admin.ts"
   },
   "dependencies": {
     "@fastify/cookie": "^11.1.5",

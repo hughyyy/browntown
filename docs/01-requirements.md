@@ -66,7 +66,7 @@ subject, plus everyone for channel participants.
 | FR-15 | Send text up to 8,000 characters with emoji, plus an optional attachment. Consecutive messages from one author within 5 minutes group visually. |
 | FR-40 | `@handle` autocompletes from the conversation's members while typing; sent mentions render as profile links and flag the conversation unread for the mentioned user until they read it (`D-11`). |
 | FR-16 | Emoji entry via the OS keyboard and a built-in picker with search and a recently-used row. Rendering uses the platform emoji font — no image sprites. |
-| FR-17 | Attach up to 4 images per message (JPEG/PNG/WebP/HEIC, ≤25 MB each); the server strips EXIF, re-encodes to WebP, and generates a thumbnail and a click-to-full-size view. |
+| FR-17 | Attach up to 4 images per message (JPEG/PNG/WebP, ≤25 MB each); the server strips EXIF, re-encodes to WebP (long side 2048), and serves a 320 px thumbnail via `?size=thumb` plus a click-to-full-size view. HEIC is refused by the sharp build on this host — iOS Safari converts HEIC to JPEG on file-input upload, so iPhone photos still work; revisiting this needs a libheif-enabled sharp. |
 | FR-18 | Send a GIF: upload (GIF/WebP, ≤25 MB, animation preserved), paste a direct GIF URL (server downloads one copy, size-capped and validated), or search Klipy from the composer. The provider sits behind an adapter and its key stays server-side. |
 | FR-19 | Record a voice note in the composer (press to start, press to stop and send, explicit cancel discards), up to 10 minutes, with live duration and a level meter. |
 | FR-20 | A sent voice note plays inline: play/pause, seek on a waveform, duration, playback speed (1× / 1.5× / 2×), and single-note playback — starting one pauses any other. |

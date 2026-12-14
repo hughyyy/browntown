@@ -74,7 +74,16 @@ export async function buildApp(config: AppConfig, deps: AppDeps): Promise<Fastif
         "script-src": ["'self'"],
         // Vue's scoped styles and vuedemonde's accent overrides are inline.
         "style-src": ["'self'", "'unsafe-inline'"],
-        "img-src": ["'self'", "data:", "blob:"],
+        // GIF search previews are hotlinked from Klipy's CDN (their terms forbid
+        // proxying the media), so only the image hosts are opened up here.
+        "img-src": [
+          "'self'",
+          "data:",
+          "blob:",
+          "https://static.klipy.com",
+          "https://static1.klipy.com",
+          "https://static2.klipy.com",
+        ],
         "media-src": ["'self'", "blob:"],
         "connect-src": ["'self'", "ws:", "wss:"],
         "font-src": ["'self'"],

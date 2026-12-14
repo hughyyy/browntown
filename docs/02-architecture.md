@@ -46,7 +46,7 @@ users(id, handle, display_name, password_hash, avatar_key, status_text,
       is_admin, is_active, created_at, last_seen_at)
 sessions(id, user_id, token_hash, created_at, last_used_at, expires_at,
          revoked_at, user_agent)
-invites(code_hash, created_by, created_at, expires_at, used_by, used_at)
+invites(code_hash, user_id, created_by, created_at, expires_at, used_by, used_at)
 conversations(id, kind, name, avatar_key, post_policy, is_archived,
               created_by, created_at)
 conversation_members(conversation_id, user_id, role, joined_at,
@@ -79,34 +79,39 @@ Rules:
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| POST | `/api/auth/login` | handle + password → session cookie |
-| POST | `/api/auth/logout` | revoke session |
-| POST | `/api/invites/:code/accept` | set handle + password from an invite |
-| GET | `/api/me` | profile, preferences, admin flag |
-| PATCH | `/api/me` | display name, status text, theme, transcript mode |
-| POST | `/api/me/avatar` | multipart, ≤5 MB |
-| GET | `/api/users?q=` | directory search (FR-8) |
-| GET | `/api/users/:id` | profile card + presence |
-| GET | `/api/conversations` | list with unread counts |
-| POST | `/api/conversations` | create group / channel |
-| PATCH | `/api/conversations/:id` | rename, avatar, members, post policy |
-| GET | `/api/conversations/:id/messages?before=` | history page |
-| POST | `/api/conversations/:id/messages` | send (text and/or attachment ids) |
-| PATCH/DELETE | `/api/messages/:id` | edit / delete |
-| POST | `/api/messages/:id/reactions` | toggle a reaction |
+| POST | `/api/auth/login` | handle + password → `bt_session` cookie (10/15 min per handle+IP) |
+| POST | `/api/auth/logout` | revoke this session |
+| POST | `/api/invites/:code/accept` | targeted: set that account's password; untargeted: create the account |
+| POST | `/api/invites` | admin: mint an untargeted single-use invite |
+| GET/PATCH | `/api/me` | profile + preferences (theme, themeMode, transcriptMode) |
+| POST | `/api/me/password` | change own password, revoke every other session |
+| POST | `/api/me/avatar` | multipart ≤5 MB → 256 px WebP |
+| GET | `/api/users?q=` | directory search (FR-8), 20 results |
+| GET | `/api/users/:id` | profile card with live presence (online/away/offline) |
+| GET | `/api/users/:id/avatar` | account avatar for any signed-in user |
 | GET | `/api/sessions` | own sessions: device, last used |
 | DELETE | `/api/sessions/:id` | revoke a session; drops its sockets immediately |
-| POST | `/api/invites` | admin: mint a one-time invite link |
+| GET/POST | `/api/conversations` | list with unread + mention counts; create group/channel/DM |
+| PATCH | `/api/conversations/:id` | rename, members, promote, post policy, archive |
+| POST | `/api/conversations/:id/leave` | leave; last owner refused |
+| POST/GET | `/api/conversations/:id/avatar` | owner/admin sets; members read |
+| GET | `/api/channels` | directory (member or not), `?includeArchived=true` |
+| GET | `/api/conversations/:id/messages` | page by id cursor (`before`/`after`/`limit`); opens a channel for read |
+| POST | `/api/conversations/:id/messages` | send text and/or ≤4 claimed drafts; echoes `clientNonce` |
+| PATCH/DELETE | `/api/messages/:id` | edit (author) / soft delete (author or admin) |
+| POST | `/api/messages/:id/reactions` | toggle a reaction |
+| GET | `/api/search` | FTS over message text ∪ transcripts, membership-joined, ≤50 |
+| POST | `/api/uploads` | multipart `kind=photo\|gif\|voice` → draft attachment |
+| POST | `/api/uploads/gif-url` | mirror one remote GIF (https, ≤10 MB, no private hosts) |
+| GET | `/media/:id[?size=thumb]` | authorized bytes, `Range`, private immutable cache |
+| POST | `/api/attachments/:id/transcription/retry` | re-enqueue a `failed` job |
 | GET | `/api/gifs/search?q=` | Klipy search through the provider adapter |
-| GET | `/api/channels` | channel directory, readable by every registered user |
-| POST | `/api/uploads` | multipart → attachment id (unattached until a message references it) |
-| GET | `/media/:id` | authorized bytes, `Range` supported, long private cache |
-| POST | `/api/attachments/:id/transcription/retry` | re-enqueue a failed job |
-| GET | `/api/search?q=` | FTS across joined conversations |
+| GET | `/ws` | WebSocket upgrade (session cookie, 401 before upgrade) |
 | GET | `/healthz` | liveness + DB check |
 
 Upload-then-reference keeps message sends atomic: bytes land first, the message row
-commits with attachment ids in one transaction.
+commits with attachment ids in one transaction. Every non-GET checks `Origin` against
+`PUBLIC_ORIGIN`; every read is membership-filtered in SQL, admins included.
 
 ## 5. Realtime protocol
 

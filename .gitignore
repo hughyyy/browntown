@@ -11,3 +11,4 @@ data/
 *.log
 .DS_Store
 .vite/
+prompts/reports/screens/
