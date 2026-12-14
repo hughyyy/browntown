@@ -6,7 +6,8 @@
  * as text.
  */
 import { computed, nextTick, ref } from "vue";
-import type { Attachment, Message, Reaction, UserId } from "../../shared/types";
+import type { Attachment, Reaction, UserId } from "../../shared/types";
+import type { MessageView } from "./types";
 import Avatar from "../ui/Avatar.vue";
 import { absoluteTime } from "../ui/format";
 import { announce } from "../ui/status";
@@ -24,7 +25,7 @@ import { clockTime } from "./present";
 import { useChat } from "./store";
 
 const props = defineProps<{
-  message: Message;
+  message: MessageView;
   author: KnownPerson | undefined;
   meId: number;
   amAdmin: boolean;

@@ -56,3 +56,22 @@ Also fixed: hidden message action bars sat over the sticky header and stole its 
 - Screens: `chat-details-1440.png`, `chat-390-aside.png`, `chat-390.png`, `chat-390-nav.png`, `chat-details-390.png`, `chat-gif-1440.png`, `chat-gif-search-1440.png`, `chat-gif-unavailable-390.png`; refreshed `chat-dark-1440.png` / `chat-light-1440.png` (footer gone).
 - Not verified: a live Klipy key/CORS round trip (fixtures sufficed; the adapter sends `credentials: omit` and `no-referrer`), and Klipy's rate limits. No server edits by this stream; `/api/config` and the provider deletion came from the server stream.
 
+## Delta — routes and attachment transcription (2026-12-14)
+
+**Routes adopted.** `url.ts` deleted. `/c/:id` is read from `route.params.id`; list/search/DM/group opens push `/c/<id>`; `/` opens the remembered conversation (URL stays `/`) or the empty state; Back/Forward are handled by the same route watcher. No `?c=` remains. Verified `/c/1` and `/c/2` deep links; click bob → `/c/4`; Back → `/c/1`; Forward → `/c/4`; `/` → remembered 4 at URL `/`; every `location.search` empty.
+
+**Attachment transcription.** REST message views now carry `attachments[].transcription` (`{status,text,language,confidence}|null`); `MessageView`/`MessageAttachment` mirror the server's `MessageView`. Every page/send/edit/reaction response feeds it into the transcript store and writes the IndexedDB cache; WS `Message` frames adopt the existing transcription by attachment id; `transcription.updated` frames patch status/text and keep the REST language/confidence; a live frame stays newer than later REST snapshots while the snapshot fills missing metadata. Done transcripts show language + confidence.
+
+**Verified.** `vue-tsc` 0, server `tsc` 0; client 86.26 kB CSS / 377.59 kB JS (15.13 / 126.68 gzip); server 161.8 kB. Browser with an empty IndexedDB and a WS frame recorder: `/c/1` first load received only `hello` and rendered attachment 6's transcript “The falcon is still on schedule.” with “English 92% confidence”; the cache then held the record. A synthetic `transcription.updated` replaced the text and kept the metadata. Screenshot `prompts/reports/screens/chat-transcript-first-load.png` (1440×900).
+Not verified: a real STT worker's live frame (none runs here); the synthetic frame exercises the same path. No server or `src/shared` edits.
+
+
+## Delta — group membership UI (D-53/D-54; 2026-12-14)
+
+- `ConversationDetails`: Add members for every member; Remove only for the group's owner (`summary.role === "owner"`), never on the reader's own row; Leave group on every member's own row; the role badge reads “Group owner”; no promotion control. Remove and Leave use confirm dialogs with inline errors. Leave posts `/leave`, drops the conversation from the store/list, routes `/`, and closes the details (nav on narrow).
+- `AddMembersDialog`: directory search excluding current members and self, reachable from every member's details.
+- `NewGroupDialog`: members optional; Create is enabled with just a name; copy says people can be added later.
+- Store: `addMembers`/`removeMember`/`leaveGroup` merge the server summary, remove the left group locally, clear its window, and refresh lists.
+
+Verified: `vue-tsc` 0, server `tsc` 0; client 89.61 kB CSS / 385.82 kB JS (15.49/128.89 gzip); server 166.5 kB. Browser: created “Solo club” with zero members (Create enabled, hint present); owner saw Add + Remove for bob, Leave group on their own row, “Group owner”; bob (plain member) saw Add, zero Remove controls, and added carol; bob was made a site admin and reloaded — still no Remove (site-admin removal logic removed); bob left, “Solo club” disappeared from his list, URL `/`, empty state. DB after: Solo club remains with ada (owner) + carol (member), bob absent.
+Not verified: no admin console or metadata screen (out of scope, FR-52 later); no promote UI exists. No server or `src/shared` edits.

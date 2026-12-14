@@ -26,9 +26,11 @@ import type { DraftAttachment } from "./types";
 import { readAllTranscripts, writeRecord } from "./idb";
 import { sendFrame } from "./realtime";
 import type {
+  AttachmentTranscription,
   ConversationSummary,
   KnownPerson,
   MessagePreview,
+  MessageView,
   PendingMessage,
   TranscriptState,
   TypingEntry,
@@ -39,6 +41,8 @@ const DEFAULT_TRANSCRIPT: TranscriptState = {
   status: "pending",
   text: null,
   error: null,
+  language: null,
+  confidence: null,
   retrying: false,
 };
 
@@ -48,7 +52,7 @@ const listsLoading = ref(true);
 const listsError = ref<string | null>(null);
 
 const currentId = ref<ConversationId | null>(null);
-const messages = reactive<Record<number, Message[]>>({});
+const messages = reactive<Record<number, MessageView[]>>({});
 const hasMore = reactive<Record<number, boolean>>({});
 const loadingOlder = reactive<Record<number, boolean>>({});
 const loadingConversation = ref(false);
@@ -78,6 +82,8 @@ const pendingReads = reactive<Record<number, MessageId>>({});
 const loadingTokens = new Map<number, number>();
 const peopleRequests = new Map<number, Promise<void>>();
 const reactionBusy = new Set<MessageId>();
+/** Attachments whose transcript a live frame has updated since page load. */
+const liveTranscriptIds = new Set<number>();
 let localIdCounter = 0;
 let initialised = false;
 
@@ -158,9 +164,70 @@ async function hydrateTranscriptCache(): Promise<void> {
       status: row.status,
       text: row.text,
       error: row.error ?? null,
+      language: row.language ?? null,
+      confidence: row.confidence ?? null,
       retrying: false,
     };
   }
+}
+
+function snapshotState(snapshot: AttachmentTranscription): TranscriptState {
+  return {
+    status: snapshot.status,
+    text: snapshot.text,
+    language: snapshot.language,
+    confidence: snapshot.confidence,
+    error: snapshot.status === "failed" ? "Transcription unavailable" : null,
+    retrying: false,
+  };
+}
+
+function cacheTranscript(attachmentId: number, state: TranscriptState): void {
+  void writeRecord("transcripts", { attachmentId, ...state });
+}
+
+/**
+ * The REST message view is the source of truth on load. A live frame that has
+ * already updated this attachment stays newer for status/text, but the snapshot
+ * may still supply the language/confidence the frame does not carry.
+ */
+function applyRestTranscriptions(message: MessageView): void {
+  for (const attachment of message.attachments) {
+    if (attachment.transcription === null) continue;
+    const incoming = snapshotState(attachment.transcription);
+    const current = transcripts[attachment.id];
+    if (liveTranscriptIds.has(attachment.id) && current !== undefined) {
+      const merged: TranscriptState = {
+        ...current,
+        language: current.language ?? incoming.language,
+        confidence: current.confidence ?? incoming.confidence,
+      };
+      transcripts[attachment.id] = merged;
+      cacheTranscript(attachment.id, merged);
+      continue;
+    }
+    transcripts[attachment.id] = incoming;
+    cacheTranscript(attachment.id, incoming);
+  }
+}
+
+/**
+ * A WS frame carries the shared `Message`, which has no transcription field.
+ * Adopt an existing REST view's transcription for the same attachment ids, or
+ * null for a brand-new message.
+ */
+function adoptFrameMessage(message: Message, existing?: MessageView): MessageView {
+  const prior = new Map<number, AttachmentTranscription | null>();
+  if (existing !== undefined) {
+    for (const attachment of existing.attachments) prior.set(attachment.id, attachment.transcription);
+  }
+  return {
+    ...message,
+    attachments: message.attachments.map((attachment) => ({
+      ...attachment,
+      transcription: prior.get(attachment.id) ?? null,
+    })),
+  };
 }
 
 // --- opening and paging ----------------------------------------------------
@@ -188,7 +255,7 @@ async function loadLatest(conversationId: number, dividerUnread?: number): Promi
   loadingConversation.value = true;
   conversationError.value = null;
   try {
-    const page = await request<{ messages: Message[]; hasMore: boolean }>(
+    const page = await request<{ messages: MessageView[]; hasMore: boolean }>(
       `/api/conversations/${conversationId}/messages?limit=${PAGE_SIZE}`,
     );
     if (loadingTokens.get(conversationId) !== token) return;
@@ -196,7 +263,10 @@ async function loadLatest(conversationId: number, dividerUnread?: number): Promi
     hasMore[conversationId] = page.hasMore;
     stale.delete(conversationId);
     if (dividerUnread !== undefined) placeDivider(conversationId, dividerUnread);
-    for (const message of page.messages) ensurePerson(message.authorId);
+    for (const message of page.messages) {
+      applyRestTranscriptions(message);
+      ensurePerson(message.authorId);
+    }
   } catch (cause) {
     if (loadingTokens.get(conversationId) === token) {
       conversationError.value = errorText(cause, "That conversation couldn't open.");
@@ -238,13 +308,16 @@ async function loadOlder(conversationId: number = currentId.value ?? 0): Promise
   try {
     const first = list[0]?.id;
     if (first === undefined) return false;
-    const page = await request<{ messages: Message[]; hasMore: boolean }>(
+    const page = await request<{ messages: MessageView[]; hasMore: boolean }>(
       `/api/conversations/${conversationId}/messages?before=${first}&limit=${PAGE_SIZE}`,
     );
     const older = [...page.messages].reverse();
     messages[conversationId] = [...older, ...(messages[conversationId] ?? [])];
     hasMore[conversationId] = page.hasMore;
-    for (const message of older) ensurePerson(message.authorId);
+    for (const message of older) {
+      applyRestTranscriptions(message);
+      ensurePerson(message.authorId);
+    }
     return older.length > 0;
   } catch {
     return false;
@@ -258,11 +331,12 @@ async function loadAfter(conversationId: number, afterId: MessageId): Promise<nu
   let cursor = afterId;
   let added = 0;
   for (let page = 0; page < 4; page += 1) {
-    const answer = await request<{ messages: Message[]; hasMore: boolean }>(
+    const answer = await request<{ messages: MessageView[]; hasMore: boolean }>(
       `/api/conversations/${conversationId}/messages?after=${cursor}&limit=${PAGE_SIZE}`,
     );
     if (answer.messages.length === 0) break;
     for (const message of answer.messages) {
+      applyRestTranscriptions(message);
       if (insertMessage(conversationId, message)) added += 1;
       cursor = Math.max(cursor, message.id);
     }
@@ -273,14 +347,14 @@ async function loadAfter(conversationId: number, afterId: MessageId): Promise<nu
 
 // --- messages --------------------------------------------------------------
 
-function insertMessage(conversationId: number, message: Message): boolean {
+function insertMessage(conversationId: number, message: MessageView): boolean {
   const list = messages[conversationId] ?? [];
   if (list.some((entry) => entry.id === message.id)) return false;
   messages[conversationId] = [...list, message].sort((a, b) => a.id - b.id);
   return true;
 }
 
-function replaceMessage(conversationId: number, message: Message): boolean {
+function replaceMessage(conversationId: number, message: MessageView): boolean {
   const list = messages[conversationId] ?? [];
   const index = list.findIndex((entry) => entry.id === message.id);
   if (index === -1) {
@@ -357,9 +431,12 @@ function claimPendingByMessage(conversationId: number, message: Message): void {
   if (candidate !== undefined) removePending(conversationId, candidate.clientNonce);
 }
 
-function settlePending(conversationId: number, clientNonce: string, message: Message): void {
+function settlePending(conversationId: number, clientNonce: string, message: MessageView): void {
   removePending(conversationId, clientNonce);
-  insertMessage(conversationId, message);
+  applyRestTranscriptions(message);
+  // The frame for this send arrived first in the common case and is already in
+  // the list; replacing it with the REST copy keeps the transcription field.
+  if (!replaceMessage(conversationId, message)) insertMessage(conversationId, message);
   updateSummaryWith(conversationId, message);
 }
 
@@ -394,7 +471,7 @@ async function sendMessage(input: {
   bottomRequest.value += 1;
 
   try {
-    const answer = await request<{ message: Message; clientNonce: string | null }>(
+    const answer = await request<{ message: MessageView; clientNonce: string | null }>(
       `/api/conversations/${conversationId}/messages`,
       {
         method: "POST",
@@ -427,7 +504,7 @@ async function retryPending(conversationId: number, clientNonce: string): Promis
   entry.status = "sending";
   entry.error = null;
   try {
-    const answer = await request<{ message: Message; clientNonce: string | null }>(
+    const answer = await request<{ message: MessageView; clientNonce: string | null }>(
       `/api/conversations/${conversationId}/messages`,
       {
         method: "POST",
@@ -448,10 +525,11 @@ async function retryPending(conversationId: number, clientNonce: string): Promis
 }
 
 async function editMessage(messageId: MessageId, body: string): Promise<void> {
-  const answer = await request<{ message: Message }>(`/api/messages/${messageId}`, {
+  const answer = await request<{ message: MessageView }>(`/api/messages/${messageId}`, {
     method: "PATCH",
     json: { body },
   });
+  applyRestTranscriptions(answer.message);
   replaceMessage(answer.message.conversationId, answer.message);
   updateSummaryWith(answer.message.conversationId, answer.message);
 }
@@ -478,10 +556,11 @@ async function toggleReaction(messageId: MessageId, emoji: string): Promise<void
   if (reactionBusy.has(messageId)) return;
   reactionBusy.add(messageId);
   try {
-    const answer = await request<{ message: Message }>(`/api/messages/${messageId}/reactions`, {
+    const answer = await request<{ message: MessageView }>(`/api/messages/${messageId}/reactions`, {
       method: "POST",
       json: { emoji },
     });
+    applyRestTranscriptions(answer.message);
     replaceMessage(answer.message.conversationId, answer.message);
   } catch (cause) {
     announce(errorText(cause, "The reaction didn't change."));
@@ -590,6 +669,60 @@ async function createGroup(name: string, memberIds: number[]): Promise<Conversat
   return answer.conversation;
 }
 
+/** Replaces one summary in place, for a membership change the server answered. */
+function mergeSummary(summary: ConversationSummary): void {
+  if (conversations.value.some((entry) => entry.id === summary.id)) {
+    conversations.value = conversations.value.map((entry) =>
+      entry.id === summary.id ? summary : entry,
+    );
+  }
+  if (channels.value.some((entry) => entry.id === summary.id)) {
+    channels.value = channels.value.map((entry) => (entry.id === summary.id ? summary : entry));
+  }
+  rememberSummaryPeople(summary);
+  sortConversations();
+}
+
+/** Any member may add (`FR-12`, `D-53`); the server enforces the current rule. */
+async function addMembers(conversationId: number, userIds: number[]): Promise<void> {
+  if (userIds.length === 0) return;
+  const answer = await request<{ conversation: ConversationSummary }>(
+    `/api/conversations/${conversationId}`,
+    { method: "PATCH", json: { add: userIds } },
+  );
+  mergeSummary(answer.conversation);
+  void loadLists();
+}
+
+/** The group owner only (`FR-12`, `D-53`, `D-54`). */
+async function removeMember(conversationId: number, userId: number): Promise<void> {
+  const answer = await request<{ conversation: ConversationSummary }>(
+    `/api/conversations/${conversationId}`,
+    { method: "PATCH", json: { remove: [userId] } },
+  );
+  mergeSummary(answer.conversation);
+  void loadLists();
+}
+
+/** Leaves a group; the group disappears from this reader's list at once. */
+async function leaveGroup(conversationId: number): Promise<void> {
+  await request<{ kind: string }>(`/api/conversations/${conversationId}/leave`, {
+    method: "POST",
+  });
+  conversations.value = conversations.value.filter((entry) => entry.id !== conversationId);
+  if (currentId.value === conversationId) currentId.value = null;
+  for (const entry of pendingFor(conversationId)) releaseDraftUrls(entry);
+  delete messages[conversationId];
+  delete hasMore[conversationId];
+  delete loadingOlder[conversationId];
+  delete dividers[conversationId];
+  delete newSince[conversationId];
+  delete pending[conversationId];
+  delete typing[conversationId];
+  stale.delete(conversationId);
+  void loadLists();
+}
+
 // --- search jumps ---------------------------------------------------------
 
 /**
@@ -641,9 +774,10 @@ function applyFrame(frame: ServerFrame): void {
       const message = frame.message;
       if (conversationOf(conversationId) === undefined) void loadLists();
       claimPendingByMessage(conversationId, message);
-      if (!insertMessage(conversationId, message)) break;
+      const view = adoptFrameMessage(message);
+      if (!insertMessage(conversationId, view)) break;
       ensurePerson(message.authorId);
-      updateSummaryWith(conversationId, message);
+      updateSummaryWith(conversationId, view);
       const summary = conversationOf(conversationId);
       const mine = message.authorId === meId();
       const watching = conversationId === currentId.value;
@@ -660,8 +794,12 @@ function applyFrame(frame: ServerFrame): void {
       break;
     }
     case "message.updated": {
-      replaceMessage(frame.conversationId, frame.message);
-      updateSummaryWith(frame.conversationId, frame.message);
+      const existing = messages[frame.conversationId]?.find(
+        (entry) => entry.id === frame.message.id,
+      );
+      const view = adoptFrameMessage(frame.message, existing);
+      replaceMessage(frame.conversationId, view);
+      updateSummaryWith(frame.conversationId, view);
       break;
     }
     case "message.deleted": {
@@ -673,14 +811,18 @@ function applyFrame(frame: ServerFrame): void {
       break;
     }
     case "transcription.updated": {
+      const previous = transcripts[frame.attachmentId];
       const next: TranscriptState = {
         status: frame.status,
         text: frame.text,
+        language: frame.status === "done" ? (previous?.language ?? null) : null,
+        confidence: frame.status === "done" ? (previous?.confidence ?? null) : null,
         error: frame.status === "failed" ? "Transcription unavailable" : null,
         retrying: false,
       };
       transcripts[frame.attachmentId] = next;
-      void writeRecord("transcripts", { attachmentId: frame.attachmentId, ...next });
+      liveTranscriptIds.add(frame.attachmentId);
+      cacheTranscript(frame.attachmentId, next);
       break;
     }
     case "presence.changed": {
@@ -732,7 +874,10 @@ async function retryTranscription(attachmentId: number): Promise<void> {
     );
     state.status = "pending";
     state.text = null;
+    state.language = null;
+    state.confidence = null;
     state.retrying = false;
+    cacheTranscript(attachmentId, state);
     announce("Transcription queued again.");
   } catch (cause) {
     state.retrying = false;
@@ -831,6 +976,7 @@ function resetState(): void {
   loadingTokens.clear();
   peopleRequests.clear();
   reactionBusy.clear();
+  liveTranscriptIds.clear();
   lastTypingSentAt = 0;
   initialised = false;
 }
@@ -843,7 +989,7 @@ export interface ChatStore {
   listsError: Ref<string | null>;
   currentId: Ref<ConversationId | null>;
   currentSummary: ComputedRef<ConversationSummary | null>;
-  messages: Record<number, Message[]>;
+  messages: Record<number, MessageView[]>;
   hasMore: Record<number, boolean>;
   loadingOlder: Record<number, boolean>;
   loadingConversation: Ref<boolean>;
@@ -875,6 +1021,9 @@ export interface ChatStore {
   toggleReaction(messageId: MessageId, emoji: string): Promise<void>;
   openDm(userId: number): Promise<ConversationSummary>;
   createGroup(name: string, memberIds: number[]): Promise<ConversationSummary>;
+  addMembers(conversationId: number, userIds: number[]): Promise<void>;
+  removeMember(conversationId: number, userId: number): Promise<void>;
+  leaveGroup(conversationId: number): Promise<void>;
   ensurePerson(userId: number): void;
   personOf(userId: number): KnownPerson | undefined;
   presenceOf(userId: number, fallback?: Presence): Presence;
@@ -931,6 +1080,9 @@ export function useChat(): ChatStore {
     toggleReaction,
     openDm,
     createGroup,
+    addMembers,
+    removeMember,
+    leaveGroup,
     // people and typing
     ensurePerson,
     personOf,

@@ -5,9 +5,9 @@
  * overlays (search, image viewer, group dialog, reaction picker, profile card)
  * and the realtime lifecycle.
  *
- * `/` and `/c/<id>` both open a conversation: the query form is authoritative
- * after the first paint, the path form is captured before the router rewrites it
- * (see `url.ts`), and the last opened conversation is remembered per device.
+ * `/` opens the last conversation (or the empty state); `/c/<id>` is the deep
+ * link. Switching conversations pushes `/c/<id>`, so Back and Forward walk the
+ * conversations the reader visited.
  */
 import { computed, onBeforeUnmount, onMounted, provide, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
@@ -33,7 +33,6 @@ import SearchOverlay from "./SearchOverlay.vue";
 import ShellBridge from "./ShellBridge.vue";
 import { VIEWER_OPEN } from "./viewer-context";
 import { connectionState, startRealtime, stopRealtime } from "./realtime";
-import { parseConversationQuery, takeInitialConversationId } from "./url";
 import { conversationTitle } from "./present";
 import { useChat } from "./store";
 import type { ConversationSummary } from "./types";
@@ -91,28 +90,59 @@ function rememberConversation(id: number): void {
   }
 }
 
-function writeQuery(id: number, mode: "push" | "replace"): void {
-  if (parseConversationQuery(route.query.c) === id) return;
-  const target = { path: "/", query: { ...route.query, c: String(id) } };
-  if (mode === "push") void router.push(target);
-  else void router.replace(target);
+/** The conversation named by `/c/:id`; null on `/`. */
+function routeConversationId(): number | null {
+  if (route.name !== "conversation") return null;
+  const raw = route.params.id;
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  const id = Number(value);
+  return Number.isInteger(id) && id > 0 ? id : null;
 }
 
-function clearQuery(): void {
-  if (route.query.c === undefined) return;
-  const query = { ...route.query };
-  delete query.c;
-  void router.replace({ path: "/", query });
+function routeFor(id: number): { name: "conversation"; params: { id: string } } {
+  return { name: "conversation", params: { id: String(id) } };
 }
 
 /** Opens a conversation, remembers it, and brings the thread pane forward. */
-async function openById(id: number, mode: "push" | "replace" | "none"): Promise<void> {
+async function openById(id: number, mode: "push" | "none"): Promise<void> {
   await chat.openConversation(id);
   if (chat.currentId.value !== id) return;
   rememberConversation(id);
   const shellApi = shell.value;
   if (shellApi?.narrow) shellApi.show("thread");
-  if (mode !== "none") writeQuery(id, mode);
+  if (mode === "push" && routeConversationId() !== id) {
+    void router.push(routeFor(id));
+  }
+}
+
+/**
+ * Brings the view in step with the address bar. `/c/:id` names one conversation;
+ * `/` shows the last one without rewriting the URL. An unavailable deep link is
+ * announced and falls back to `/`.
+ */
+async function syncRoute(): Promise<void> {
+  if (route.name === "conversation") {
+    const id = routeConversationId();
+    if (id === null) {
+      void router.replace({ name: "chat" });
+      return;
+    }
+    if (id === chat.currentId.value) return;
+    if (chat.conversationOf(id) === undefined) {
+      if (chat.listsLoading.value || chat.listsError.value !== null) return;
+      announce("That conversation isn't available to you.");
+      void router.replace({ name: "chat" });
+      return;
+    }
+    await openById(id, "none");
+    return;
+  }
+  if (chat.currentId.value === null) {
+    const remembered = readLastConversation();
+    if (remembered !== null && chat.conversationOf(remembered) !== undefined) {
+      await openById(remembered, "none");
+    }
+  }
 }
 
 function onOpen(id: number): void {
@@ -208,29 +238,20 @@ function onGlobalKeydown(event: KeyboardEvent): void {
 }
 
 async function openInitial(): Promise<void> {
-  const initial = takeInitialConversationId();
-  const fromQuery = parseConversationQuery(route.query.c);
-  const remembered = readLastConversation();
-  const candidates = [initial, fromQuery, remembered].filter(
-    (id): id is number => id !== null && chat.conversationOf(id) !== undefined,
-  );
-  const target = candidates[0];
-  if (target === undefined) {
-    if (initial !== null || fromQuery !== null) {
-      announce("That conversation isn't available to you.");
-      clearQuery();
-    }
-    return;
-  }
-  await openById(target, "replace");
+  await syncRoute();
 }
 
 watch(
-  () => route.query.c,
-  (raw) => {
-    const id = parseConversationQuery(raw);
-    if (id === null || id === chat.currentId.value) return;
-    void openById(id, "none");
+  () => [route.name, route.params.id],
+  () => {
+    void syncRoute();
+  },
+);
+
+watch(
+  () => chat.listsLoading.value,
+  (loading) => {
+    if (!loading) void syncRoute();
   },
 );
 

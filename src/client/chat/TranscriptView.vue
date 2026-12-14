@@ -25,6 +25,27 @@ const visible = computed(() => transcriptShown(mode.value, props.attachmentId, n
 const busy = computed(() => state.value.status === "pending" || state.value.status === "running");
 const text = computed(() => (state.value.text ?? "").trim());
 
+/** The detected language, named in the reader's locale when possible. */
+const languageLabel = computed(() => {
+  const code = state.value.language;
+  if (code === null || code === "") return "";
+  try {
+    if (typeof Intl.DisplayNames === "function") {
+      return new Intl.DisplayNames(undefined, { type: "language" }).of(code) ?? code;
+    }
+  } catch {
+    // An unknown/underspecified code falls back to its own text.
+  }
+  return code.toUpperCase();
+});
+
+const confidenceLabel = computed(() => {
+  const value = state.value.confidence;
+  if (value === null || !Number.isFinite(value)) return "";
+  const percent = Math.round(value <= 1 ? value * 100 : value);
+  return `${percent}% confidence`;
+});
+
 function toggle(): void {
   toggleTranscript(mode.value, props.attachmentId, now.value);
 }
@@ -47,8 +68,17 @@ function toggle(): void {
         {{ state.retrying ? "Retrying…" : "Retry" }}
       </button>
     </p>
-    <p v-else-if="visible && text !== ''" class="transcript__text">{{ text }}</p>
-    <p v-else-if="visible" class="transcript__text muted">No speech detected.</p>
+    <template v-else-if="visible && state.status === 'done'">
+      <p
+        v-if="text !== '' && (languageLabel !== '' || confidenceLabel !== '')"
+        class="transcript__meta"
+      >
+        <span v-if="languageLabel !== ''">{{ languageLabel }}</span>
+        <span v-if="confidenceLabel !== ''">{{ confidenceLabel }}</span>
+      </p>
+      <p v-if="text !== ''" class="transcript__text">{{ text }}</p>
+      <p v-else class="transcript__text muted">No speech detected.</p>
+    </template>
 
     <button
       type="button"
@@ -77,6 +107,16 @@ function toggle(): void {
 
 .transcript__text,
 .transcript__error,
+.transcript__meta {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 0 0 0 10px;
+  font-size: var(--fs-11);
+  color: var(--text-2);
+}
+
 .transcript__status {
   margin: 0;
   padding: 8px 10px;
@@ -85,6 +125,16 @@ function toggle(): void {
   line-height: 1.45;
   user-select: text;
   overflow-wrap: anywhere;
+}
+
+.transcript__meta {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 0 0 0 10px;
+  font-size: var(--fs-11);
+  color: var(--text-2);
 }
 
 .transcript__status {

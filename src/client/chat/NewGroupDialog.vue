@@ -31,9 +31,8 @@ const selectedPeople = ref<PublicUser[]>([]);
 let debounce = 0;
 let inFlight: AbortController | null = null;
 
-const canSubmit = computed(
-  () => name.value.trim().length > 0 && selected.value.length > 0 && !creating.value,
-);
+// Members are optional (`FR-12`, `D-53`): a solo group is a valid start.
+const canSubmit = computed(() => name.value.trim().length > 0 && !creating.value);
 
 async function search(term: string): Promise<void> {
   inFlight?.abort();
@@ -161,7 +160,10 @@ onMounted(() => {
       <p class="new-group__status muted" role="status">
         <span v-if="loading">Searching…</span>
         <span v-else-if="results.length === 0">No one matches “{{ query }}”.</span>
-        <span v-else>Choose one or more people.</span>
+        <span v-else>Choose people now, or add them later.</span>
+      </p>
+      <p class="new-group__hint muted">
+        You can create the group with no one else and add members from its details later.
       </p>
 
       <ul class="new-group__people">
@@ -240,6 +242,11 @@ onMounted(() => {
 .new-group__status {
   margin: 4px 0 6px;
   font-size: var(--fs-13);
+}
+
+.new-group__hint {
+  margin: 0 0 6px;
+  font-size: var(--fs-12);
 }
 
 .new-group__people {

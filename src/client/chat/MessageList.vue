@@ -13,7 +13,7 @@
  *   rendered with `aria-live=off` so fifty old messages are not read aloud.
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import type { Message } from "../../shared/types";
+import type { MessageView } from "./types";
 import MessageItem from "./MessageItem.vue";
 import PendingMessage from "./PendingMessage.vue";
 import type { ViewerItem } from "./ImageViewer.vue";
@@ -47,7 +47,7 @@ interface DividerRow {
 interface MessageRow {
   kind: "message";
   key: string;
-  message: Message;
+  message: MessageView;
   grouped: boolean;
   showName: boolean;
 }
@@ -70,7 +70,7 @@ let highlightTimer = 0;
 let lastRowKey = "";
 
 const summary = computed(() => chat.conversationOf(props.conversationId) ?? null);
-const messages = computed<Message[]>(() => chat.messages[props.conversationId] ?? []);
+const messages = computed<MessageView[]>(() => chat.messages[props.conversationId] ?? []);
 const pending = computed(() => chat.pendingFor(props.conversationId));
 const divider = computed(() => chat.dividers[props.conversationId] ?? null);
 const hasOlder = computed(() => chat.hasMore[props.conversationId] === true);

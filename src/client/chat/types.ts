@@ -1,13 +1,16 @@
 /**
  * The chat surface's view types. Wire types stay in `src/shared/types.ts`; these
  * describe only what the client keeps alongside them: the conversation summary
- * the REST routes answer with, an optimistic message, and the transcript state
- * the WebSocket is the sole live source of.
+ * the REST routes answer with, the REST message view that carries per-attachment
+ * transcription state (WS frames stay the shared `Message`), an optimistic
+ * message, and the transcript state the renderer reads.
  */
 import type {
+  Attachment,
   AttachmentKind,
   ConversationKind,
   MembershipRole,
+  Message,
   PostPolicy,
   Presence,
   TranscriptionStatus,
@@ -90,12 +93,37 @@ export interface PendingMessage {
 
 export type TranscriptStatus = TranscriptionStatus;
 
+/** Per-attachment transcription exactly as the REST message view carries it. */
+export interface AttachmentTranscription {
+  status: TranscriptionStatus;
+  text: string | null;
+  language: string | null;
+  confidence: number | null;
+}
+
+/**
+ * A message as `GET /api/conversations/:id/messages` (and send/edit/reaction)
+ * answers it: the shared `Message` plus the transcription the frame cannot carry.
+ */
+export interface MessageAttachment extends Attachment {
+  /** Null for images/GIFs and while no `transcriptions` row exists. */
+  transcription: AttachmentTranscription | null;
+}
+
+export interface MessageView extends Omit<Message, "attachments"> {
+  attachments: MessageAttachment[];
+}
+
 /** What the client knows about one voice note's transcription. */
 export interface TranscriptState {
   status: TranscriptStatus;
   text: string | null;
   /** The last failure the server or the retry route reported. */
   error: string | null;
+  /** The STT engine's detected language, when the snapshot carried one. */
+  language: string | null;
+  /** The engine's confidence in [0, 1], when the snapshot carried one. */
+  confidence: number | null;
   /** True between `retry` and the next `transcription.updated` frame. */
   retrying: boolean;
 }
