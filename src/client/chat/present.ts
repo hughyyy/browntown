@@ -55,6 +55,7 @@ export function durationLabel(ms: number | null | undefined): string {
 
 /** What a conversation is called for this reader. */
 export function conversationTitle(summary: ConversationSummary, meId: number): string {
+  if (summary.kind === "self") return "Notes to self";
   if (summary.kind === "dm") {
     if (summary.peer !== null) return summary.peer.displayName;
     const other = summary.members.find((member) => member.id !== meId);
@@ -63,9 +64,10 @@ export function conversationTitle(summary: ConversationSummary, meId: number): s
   return summary.name ?? (summary.kind === "channel" ? "Channel" : "Group");
 }
 
-/** The avatar a conversation row shows; DMs borrow the peer's. */
+/** The avatar a conversation row shows; DMs borrow the peer's, self its owner's. */
 export function conversationAvatar(summary: ConversationSummary): string | null {
   if (summary.avatarUrl !== null) return summary.avatarUrl;
+  if (summary.kind === "self") return summary.members[0]?.avatarUrl ?? null;
   return summary.kind === "dm" ? (summary.peer?.avatarUrl ?? null) : null;
 }
 

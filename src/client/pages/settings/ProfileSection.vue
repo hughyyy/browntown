@@ -185,7 +185,7 @@ async function saveAvatar(): Promise<void> {
           </p>
         </div>
 
-        <p class="field__hint">Handle <strong>@{{ me?.user.handle }}</strong> is permanent.</p>
+        <p class="field__hint">Handle <strong>@{{ me?.user.handle }}</strong>. Change it in Settings.</p>
 
         <button type="submit" class="button button--primary" :disabled="!canSave || saving">
           {{ saving ? "Saving…" : "Save profile" }}

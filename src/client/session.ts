@@ -20,6 +20,8 @@ import { useTheme } from "./theme/useTheme";
 
 export interface MeUser extends PublicUser {
   isAdmin: boolean;
+  /** True until the first-run profile step is finished (`FR-42`). */
+  needsProfile: boolean;
 }
 
 export interface Me {
@@ -86,6 +88,7 @@ function normaliseMe(raw: unknown): Me | null {
       presence: user.presence === "online" || user.presence === "away" ? user.presence : "offline",
       lastSeenAt: typeof user.lastSeenAt === "number" ? user.lastSeenAt : null,
       isAdmin: user.isAdmin === true,
+      needsProfile: user.needsProfile === true,
     },
     preferences: normalisePreferences(payload.preferences ?? user.preferences ?? payload),
   };
@@ -214,11 +217,47 @@ export function useSession() {
     }
   }
 
+  /** Marks the first-run profile step done (`FR-42`); the guard stops redirecting. */
+  async function completeOnboarding(): Promise<void> {
+    await request<unknown>("/api/me/onboarded", { method: "POST" });
+    if (me.value) {
+      me.value = {
+        ...me.value,
+        user: { ...me.value.user, needsProfile: false },
+      };
+    }
+  }
+
+  /** Changes the signed-in account's handle (`FR-43`); errors carry their code. */
+  async function changeHandle(handle: string): Promise<void> {
+    const raw = await request<unknown>("/api/me/handle", {
+      method: "POST",
+      json: { handle },
+    });
+    const next = normaliseMe(raw);
+    if (next) {
+      me.value = next;
+      applyAccountTheme(next.preferences);
+    } else {
+      const payload = raw as { user?: Partial<MeUser> } | undefined;
+      if (me.value && payload?.user && typeof payload.user.handle === "string") {
+        me.value = {
+          ...me.value,
+          user: { ...me.value.user, ...payload.user },
+        };
+      }
+    }
+    if (me.value && typeof localStorage !== "undefined") {
+      localStorage.setItem(HANDLE_STORAGE_KEY, me.value.user.handle);
+    }
+  }
+
   return {
     me: readonly(me),
     status: readonly(status),
     error: readonly(error),
     signedIn,
+    needsProfile: computed(() => me.value?.user.needsProfile === true),
     load,
     clear,
     signIn,
@@ -226,5 +265,7 @@ export function useSession() {
     patch,
     savePreferences,
     uploadAvatar,
+    completeOnboarding,
+    changeHandle,
   };
 }

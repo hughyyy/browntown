@@ -65,6 +65,7 @@ const dividers = reactive<
 
 const pending = reactive<Record<number, PendingMessage[]>>({});
 const typing = reactive<Record<number, TypingEntry[]>>({});
+const activity = reactive<Record<number, Record<number, { until: number }>>>({});
 const presence = reactive<Record<number, Presence>>({});
 const people = reactive<Record<number, KnownPerson>>({});
 const transcripts = reactive<Record<number, TranscriptState>>({});
@@ -603,11 +604,20 @@ let lastTypingSentAt = 0;
 function notifyTyping(): void {
   const conversationId = currentId.value;
   if (conversationId === null) return;
-  if (currentSummary.value?.kind === "channel") return;
+  const kind = currentSummary.value?.kind;
+  if (kind === "channel" || kind === "self") return;
   const now = Date.now();
   if (now - lastTypingSentAt < 3_000) return;
   lastTypingSentAt = now;
   sendFrame({ t: "typing", conversationId });
+}
+
+/** Announces a voice recording only in DMs and groups (`FR-48`, `D-45`). */
+function setRecording(conversationId: number, active: boolean): void {
+  const summary = conversationOf(conversationId);
+  if (summary === undefined) return;
+  if (summary.kind !== "dm" && summary.kind !== "group") return;
+  sendFrame({ t: "recording", conversationId, active });
 }
 
 function setAtBottom(value: boolean): void {
@@ -719,6 +729,7 @@ async function leaveGroup(conversationId: number): Promise<void> {
   delete newSince[conversationId];
   delete pending[conversationId];
   delete typing[conversationId];
+  delete activity[conversationId];
   stale.delete(conversationId);
   void loadLists();
 }
@@ -839,6 +850,17 @@ function applyFrame(frame: ServerFrame): void {
       const kept = pruneTyping(frame.conversationId).filter((entry) => entry.userId !== frame.userId);
       kept.push({ userId: frame.userId, until: frame.until });
       typing[frame.conversationId] = kept;
+      break;
+    }
+    case "activity": {
+      if (frame.kind !== "recording") break;
+      const entries = { ...(activity[frame.conversationId] ?? {}) };
+      if (frame.active && frame.until > Date.now()) {
+        entries[frame.userId] = { until: frame.until };
+      } else {
+        delete entries[frame.userId];
+      }
+      activity[frame.conversationId] = entries;
       break;
     }
     case "read.updated": {
@@ -968,6 +990,7 @@ function resetState(): void {
   for (const key of Object.keys(dividers)) delete dividers[Number(key)];
   for (const key of Object.keys(pending)) delete pending[Number(key)];
   for (const key of Object.keys(typing)) delete typing[Number(key)];
+  for (const key of Object.keys(activity)) delete activity[Number(key)];
   for (const key of Object.keys(presence)) delete presence[Number(key)];
   for (const key of Object.keys(people)) delete people[Number(key)];
   for (const key of Object.keys(transcripts)) delete transcripts[Number(key)];
@@ -999,6 +1022,7 @@ export interface ChatStore {
   dividers: Record<number, { messageId: MessageId | null; atTop: boolean; count: number }>;
   pending: Record<number, PendingMessage[]>;
   typing: Record<number, TypingEntry[]>;
+  activity: Record<number, Record<number, { until: number }>>;
   presence: Record<number, Presence>;
   people: Record<number, KnownPerson>;
   transcripts: Record<number, TranscriptState>;
@@ -1028,6 +1052,7 @@ export interface ChatStore {
   personOf(userId: number): KnownPerson | undefined;
   presenceOf(userId: number, fallback?: Presence): Presence;
   notifyTyping(): void;
+  setRecording(conversationId: number, active: boolean): void;
   transcriptFor(attachmentId: number): TranscriptState;
   retryTranscription(attachmentId: number): Promise<void>;
   focusMessage(conversationId: ConversationId, messageId: MessageId): Promise<void>;
@@ -1055,6 +1080,7 @@ export function useChat(): ChatStore {
     dividers,
     pending,
     typing,
+    activity,
     presence,
     people,
     transcripts,
@@ -1088,6 +1114,7 @@ export function useChat(): ChatStore {
     personOf,
     presenceOf,
     notifyTyping,
+    setRecording,
     // transcripts
     transcriptFor,
     retryTranscription,

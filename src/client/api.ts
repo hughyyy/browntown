@@ -15,12 +15,20 @@ export class ApiError extends Error {
   readonly status: number;
   /** Stable machine code from the server (`unauthorized`, `validation`, …). */
   readonly code: string;
+  /** Seconds (or an HTTP date) from a 429, when the server supplied one. */
+  readonly retryAfter: number | string | null;
 
-  constructor(status: number, code: string, message: string) {
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    retryAfter: number | string | null = null,
+  ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
+    this.retryAfter = retryAfter;
   }
 }
 
@@ -63,7 +71,12 @@ async function readBody(response: Response): Promise<unknown> {
 }
 
 function toApiError(response: Response, payload: unknown): ApiError {
-  const body = payload as { error?: { code?: unknown; message?: unknown } } | undefined;
+  const body = payload as
+    | {
+        error?: { code?: unknown; message?: unknown; retryAfter?: unknown };
+        retryAfter?: unknown;
+      }
+    | undefined;
   const code =
     typeof body?.error?.code === "string" && body.error.code !== ""
       ? body.error.code
@@ -72,7 +85,16 @@ function toApiError(response: Response, payload: unknown): ApiError {
     typeof body?.error?.message === "string" && body.error.message !== ""
       ? body.error.message
       : `Request failed (${response.status}).`;
-  return new ApiError(response.status, code, message);
+  const rawRetry = body?.error?.retryAfter ?? body?.retryAfter ?? response.headers.get("retry-after");
+  const retryAfter =
+    typeof rawRetry === "number" && Number.isFinite(rawRetry)
+      ? rawRetry
+      : typeof rawRetry === "string" && rawRetry.trim() !== ""
+        ? Number.isFinite(Number(rawRetry))
+          ? Number(rawRetry)
+          : rawRetry
+        : null;
+  return new ApiError(response.status, code, message, retryAfter);
 }
 
 /** One request. `path` is same-origin, e.g. `/api/me`. */

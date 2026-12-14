@@ -51,7 +51,8 @@ function canRemove(member: ConversationMember): boolean {
 }
 
 function presenceFor(userId: number): "online" | "away" | "offline" | null {
-  if (props.summary.kind === "channel") return null;
+  // Channels keep no per-member presence; notes to self has no one to show.
+  if (props.summary.kind === "channel" || props.summary.kind === "self") return null;
   if (props.summary.kind === "dm" && props.summary.peer?.id === userId) {
     return chat.presenceOf(userId, props.summary.peer.presence);
   }
@@ -59,6 +60,7 @@ function presenceFor(userId: number): "online" | "away" | "offline" | null {
 }
 
 const kindLabel = computed(() => {
+  if (props.summary.kind === "self") return "Notes to self";
   if (props.summary.kind === "dm") return "Direct message";
   return props.summary.kind === "channel" ? "Channel" : "Group";
 });

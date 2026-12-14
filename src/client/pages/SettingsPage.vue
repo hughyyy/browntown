@@ -10,6 +10,7 @@ import { useSession } from "../session";
 import Avatar from "../ui/Avatar.vue";
 import { announce } from "../ui/status";
 import AppearanceSection from "./settings/AppearanceSection.vue";
+import HandleSection from "./settings/HandleSection.vue";
 import PairingSection from "./settings/PairingSection.vue";
 import ProfileSection from "./settings/ProfileSection.vue";
 import SessionsSection from "./settings/SessionsSection.vue";
@@ -61,6 +62,7 @@ async function handleSignOut(): Promise<void> {
     <div class="settings__layout">
       <nav class="settings__nav" aria-label="Settings sections">
         <a href="#profile">Profile</a>
+        <a href="#handle">Handle</a>
         <a href="#appearance">Appearance</a>
         <a href="#voice">Voice notes</a>
         <a href="#sessions">Sessions</a>
@@ -70,6 +72,7 @@ async function handleSignOut(): Promise<void> {
 
       <div class="settings__body">
         <ProfileSection />
+        <HandleSection />
         <AppearanceSection />
         <VoiceSection />
         <SessionsSection />

@@ -17,6 +17,8 @@ import type { DraftAttachment } from "./types";
 
 const emit = defineEmits<{
   completed: [attachment: DraftAttachment, localUrl: string, durationMs: number];
+  /** True when MediaRecorder starts, false on stop, cancel, error or unmount. */
+  recording: [active: boolean];
   close: [];
 }>();
 
@@ -47,6 +49,13 @@ let frame = 0;
 let timer = 0;
 let startedAt = 0;
 let discarding = false;
+let recordingAnnounced = false;
+
+function announceRecording(active: boolean): void {
+  if (recordingAnnounced === active) return;
+  recordingAnnounced = active;
+  emit("recording", active);
+}
 
 function pickMime(): string | null {
   const options = [
@@ -133,10 +142,12 @@ async function start(): Promise<void> {
   recorder.onerror = () => {
     error.value = "The recording stopped unexpectedly.";
     phase.value = "error";
+    announceRecording(false);
     teardownAudio();
   };
   recorder.start(250);
   phase.value = "recording";
+  announceRecording(true);
   announce("Recording. Press stop to send, or cancel.");
 
   context = new AudioContext();
@@ -158,12 +169,14 @@ async function start(): Promise<void> {
 function stopAndSend(): void {
   if (phase.value !== "recording" || recorder === null) return;
   discarding = false;
+  announceRecording(false);
   recorder.stop();
 }
 
 function cancel(): void {
   if (phase.value === "recording" && recorder !== null) {
     discarding = true;
+    announceRecording(false);
     recorder.stop();
     return;
   }
@@ -188,6 +201,7 @@ async function finalise(): Promise<void> {
   chunks = [];
   teardownAudio();
   recorder = null;
+  announceRecording(false);
 
   if (discarding) {
     reset();
@@ -262,6 +276,7 @@ async function onFile(event: Event): Promise<void> {
 }
 
 onBeforeUnmount(() => {
+  announceRecording(false);
   if (recorder !== null && recorder.state !== "inactive") {
     discarding = true;
     recorder.stop();

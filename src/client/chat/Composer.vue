@@ -11,10 +11,10 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
 import { useSession } from "../session";
 import { announce } from "../ui/status";
+import ActivityStrip from "./ActivityStrip.vue";
 import EmojiPicker from "./EmojiPicker.vue";
 import GifPanel from "./GifPanel.vue";
 import Icon from "./Icon.vue";
-import TypingIndicator from "./TypingIndicator.vue";
 import VoiceRecorder from "./VoiceRecorder.vue";
 import { uploadFile, uploadGifUrl, UploadFailure } from "./media";
 import type { ConversationSummary, DraftAttachment, KnownPerson } from "./types";
@@ -46,6 +46,7 @@ const emojiButton = ref<HTMLButtonElement | null>(null);
 const fileInput = ref<HTMLInputElement | null>(null);
 const dropActive = ref(false);
 const composing = ref(false);
+let recordingTimer = 0;
 
 const mentionOpen = ref(false);
 const mentionItems = ref<KnownPerson[]>([]);
@@ -198,6 +199,8 @@ onMounted(() => {
 onBeforeUnmount(() => {
   document.removeEventListener("pointerdown", onDocumentPointerDown, true);
   document.removeEventListener("keydown", onDocumentKeydown);
+  window.clearInterval(recordingTimer);
+  recordingTimer = 0;
   for (const attachment of attachments.value) revoke(attachment);
 });
 
@@ -360,6 +363,21 @@ async function onVoiceCompleted(
   });
 }
 
+/**
+ * Start/stop/cancel are announced immediately; while recording, a refresh every
+ * four seconds keeps the server's six-second badge alive for long notes.
+ */
+function onRecording(active: boolean): void {
+  if (props.summary.kind !== "dm" && props.summary.kind !== "group") return;
+  chat.setRecording(props.summary.id, active);
+  window.clearInterval(recordingTimer);
+  recordingTimer = 0;
+  if (!active) return;
+  recordingTimer = window.setInterval(() => {
+    chat.setRecording(props.summary.id, true);
+  }, 4_000);
+}
+
 function onKeydown(event: KeyboardEvent): void {
   if (mentionOpen.value) {
     if (event.key === "ArrowDown") {
@@ -416,9 +434,15 @@ const counterLabel = computed(
 
 <template>
   <div class="composer">
+    <ActivityStrip
+      v-if="summary.kind === 'dm' || summary.kind === 'group'"
+      :conversation-id="summary.id"
+    />
+
     <VoiceRecorder
       v-if="recorderOpen"
       @completed="onVoiceCompleted"
+      @recording="onRecording"
       @close="closeRecorder"
     />
 
@@ -573,8 +597,6 @@ const counterLabel = computed(
           <button type="button" class="composer__dismiss" @click="uploadError = null">Dismiss</button>
         </p>
       </div>
-
-      <TypingIndicator v-if="summary.kind !== 'channel'" :conversation-id="summary.id" />
 
       <div v-if="emojiOpen" class="composer__popover composer__popover--emoji">
         <EmojiPicker @select="insertEmoji" @close="closeEmoji(true)" />

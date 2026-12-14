@@ -9,6 +9,7 @@
  */
 import { computed, ref } from "vue";
 import Avatar from "../ui/Avatar.vue";
+import { useSession } from "../session";
 import { announce } from "../ui/status";
 import type { ConversationSummary } from "./types";
 import { useChat } from "./store";
@@ -20,13 +21,17 @@ const props = defineProps<{ currentId: number | null }>();
 const emit = defineEmits<{ open: [id: number]; newGroup: [] }>();
 
 const chat = useChat();
+const { me } = useSession();
 const { conversations, channels, listsLoading, listsError, meId, presenceOf } = chat;
 
 const ARCHIVED_KEY = "browntown.show-archived";
 const showArchived = ref(readArchived());
+const selfConversation = computed(
+  () => conversations.value.find((entry) => entry.kind === "self") ?? null,
+);
 const archivedCount = computed(
   () =>
-    conversations.value.filter((entry) => entry.isArchived).length +
+    conversations.value.filter((entry) => entry.kind !== "self" && entry.isArchived).length +
     channels.value.filter((entry) => !entry.joined && entry.isArchived).length,
 );
 
@@ -48,7 +53,9 @@ function toggleArchived(): void {
 }
 
 const activeRows = computed(() =>
-  conversations.value.filter((entry) => showArchived.value || !entry.isArchived),
+  conversations.value.filter(
+    (entry) => entry.kind !== "self" && (showArchived.value || !entry.isArchived),
+  ),
 );
 
 const directoryRows = computed(() =>
@@ -74,6 +81,7 @@ function rowTime(summary: ConversationSummary): string {
 function previewLine(summary: ConversationSummary): string {
   const text = previewText(summary.lastMessage);
   if (text === "") return "No messages yet";
+  if (summary.kind === "self") return text;
   if (summary.lastMessage !== null && summary.lastMessage.authorId === meId()) return `You: ${text}`;
   return text;
 }
@@ -101,6 +109,34 @@ function unreadLabel(summary: ConversationSummary): string {
       {{ listsError }}
       <button type="button" class="button button--quiet" @click="chat.loadLists()">Retry</button>
     </p>
+
+    <ul v-if="selfConversation" class="convs__list convs__pinned">
+      <li>
+        <button
+          type="button"
+          class="convs__row convs__row--self"
+          :class="{ 'convs__row--active': selfConversation.id === props.currentId }"
+          :aria-current="selfConversation.id === props.currentId ? 'true' : undefined"
+          @click="open(selfConversation)"
+        >
+          <Avatar
+            :url="me?.user.avatarUrl ?? null"
+            :name="me?.user.displayName ?? 'You'"
+            :size="40"
+          />
+          <span class="convs__text">
+            <span class="convs__line">
+              <span class="convs__name">Notes to self</span>
+              <span class="convs__time">{{ rowTime(selfConversation) }}</span>
+            </span>
+            <span class="convs__line">
+              <span class="convs__preview">{{ previewLine(selfConversation) }}</span>
+            </span>
+          </span>
+          <span class="visually-hidden">Pinned</span>
+        </button>
+      </li>
+    </ul>
 
     <ul v-if="activeRows.length > 0" class="convs__list">
       <li v-for="summary in activeRows" :key="summary.id">
@@ -139,7 +175,7 @@ function unreadLabel(summary: ConversationSummary): string {
         </button>
       </li>
     </ul>
-    <p v-else-if="!listsLoading && !listsError" class="convs__empty muted">
+    <p v-else-if="!listsLoading && !listsError && !selfConversation" class="convs__empty muted">
       No conversations yet. Open a person below, or start a group.
     </p>
 
@@ -234,6 +270,12 @@ function unreadLabel(summary: ConversationSummary): string {
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.convs__pinned {
+  margin-bottom: 6px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
 }
 
 .convs__row {

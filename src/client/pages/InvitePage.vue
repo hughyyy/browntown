@@ -65,9 +65,9 @@ async function submit(): Promise<void> {
     <div class="card auth__card">
       <h1 class="auth__title">Join BrownTown</h1>
       <p class="muted auth__lede">
-        New account: choose the handle people will use to find and mention you — it cannot be
-        changed later. Redeeming a password reset? Leave the handle empty and your existing one is
-        kept.
+        New account: choose the handle people will use to find and mention you — you can change
+        it later in Settings. Redeeming a password reset? Leave the handle empty and your existing
+        one is kept.
       </p>
 
       <form :aria-busy="submitting" @submit.prevent="submit">
