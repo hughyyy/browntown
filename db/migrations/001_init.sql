@@ -38,8 +38,12 @@ CREATE TABLE sessions (
 );
 
 -- Single-use account invites (`D-22`). Only the hash of the code is stored.
+-- `user_id` makes an invite targeted: redeeming it sets that account's password
+-- (the account `admin:create` just made, or a reset for an existing one) instead
+-- of creating a new user. NULL means account creation with a caller-chosen handle.
 CREATE TABLE invites (
   code_hash  TEXT    PRIMARY KEY,
+  user_id    INTEGER REFERENCES users(id) ON DELETE CASCADE,
   created_by INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   created_at INTEGER NOT NULL,
   expires_at INTEGER NOT NULL,

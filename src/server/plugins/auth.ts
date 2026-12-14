@@ -3,21 +3,325 @@
  * `src/server/sessions/**`, `src/server/cli/**`.
  *
  * Implements: FR-1, FR-2, FR-3, FR-5, FR-6, FR-7, FR-8, FR-39, NFR-12.
- * Registered with prefix `/api`; declare routes below it:
- *   POST   /auth/login            POST /auth/logout
- *   POST   /invites/:code/accept  POST /invites
- *   GET    /me                    PATCH /me
- *   POST   /me/avatar
- *   GET    /users?q=              GET /users/:id
+ * Registered with prefix `/api`; the routes are:
+ *
+ *   POST   /auth/login            POST   /auth/logout
+ *   POST   /invites/:code/accept  POST   /invites              (admin)
+ *   GET    /me                    PATCH  /me
+ *   POST   /me/avatar             POST   /me/password
+ *   GET    /users?q=              GET    /users/:id
+ *   GET    /users/:id/avatar
  *   GET    /sessions              DELETE /sessions/:id
  *
- * No auth logic exists yet: this file registers nothing on purpose. The streams
- * after W0 fill it in; `app.ts` must never need editing for that.
+ * `POST /me/password` and `GET /users/:id/avatar` are not in the W0 route table:
+ * without them `FR-3` (change your own password, which must revoke every other
+ * session) and `FR-5`/`FR-7` (show an avatar) have no server path. Both live here
+ * because the avatar key belongs to the account, not to an attachment.
  */
-import type { FastifyPluginAsync } from "fastify";
+import type { FastifyPluginAsync, FastifyRequest } from "fastify";
+import { z } from "zod";
+import { clearSessionCookie, setSessionCookie } from "../auth/cookie.js";
+import { caller, originGuard, requireAdmin, requireUser } from "../auth/guard.js";
+import {
+  INVITE_CODE_MAX_LENGTH,
+  acceptInvite,
+  inviteUrl,
+  mintInvite,
+} from "../auth/invites.js";
+import {
+  PASSWORD_MAX_LENGTH,
+  hashPassword,
+  verifyDecoy,
+  verifyPassword,
+} from "../auth/password.js";
+import { AppError } from "../errors.js";
+import { ImageRejectedError, type StoredImage } from "../media/storage.js";
+import type { Hub } from "../realtime/hub.js";
+import { createSessionService } from "../sessions/service.js";
+import { deleteAvatarFiles } from "../users/avatar.js";
+import {
+  DIRECTORY_RESULT_LIMIT,
+  createUserService,
+  normalizeHandle,
+  presenceOf,
+} from "../users/service.js";
 
-const authPlugin: FastifyPluginAsync = async (_app) => {
-  // AUTH: register routes here.
+/** `FR-5`: the client crops to a square, the server refuses anything larger. */
+const MAX_AVATAR_BYTES = 5 * 1024 * 1024;
+
+const WRONG_CREDENTIALS = "Wrong handle or password.";
+
+const loginBody = z.strictObject({
+  handle: z.string().min(1).max(64),
+  password: z.string().max(PASSWORD_MAX_LENGTH),
+});
+
+const acceptBody = z.strictObject({
+  handle: z.string().max(64).optional(),
+  password: z.string().max(PASSWORD_MAX_LENGTH),
+});
+
+const patchBody = z.strictObject({
+  displayName: z.string().max(200).optional(),
+  statusText: z.string().max(1000).nullable().optional(),
+  theme: z.string().max(64).nullable().optional(),
+  themeMode: z.enum(["light", "dark", "system"]).optional(),
+  transcriptMode: z.enum(["on-play", "below", "hidden"]).optional(),
+});
+
+const passwordBody = z.strictObject({
+  currentPassword: z.string().min(1).max(PASSWORD_MAX_LENGTH),
+  newPassword: z.string().max(PASSWORD_MAX_LENGTH),
+});
+
+const idParams = z.object({ id: z.coerce.number().int().positive() });
+const codeParams = z.object({ code: z.string().min(1).max(INVITE_CODE_MAX_LENGTH) });
+const directoryQuery = z.object({ q: z.string().max(64).optional() });
+
+function userAgentOf(request: FastifyRequest): string | null {
+  return request.headers["user-agent"] ?? null;
+}
+
+/** Sends the revoke frame first so the device can update, then drops it. */
+function endSession(hub: Hub, userId: number, sessionId: number): void {
+  hub.toUser(userId, { t: "session.revoked", sessionId });
+  hub.dropSession(sessionId);
+}
+
+const authPlugin: FastifyPluginAsync = async (app) => {
+  const users = createUserService(app.db);
+  const sessions = createSessionService(app.db);
+
+  app.addHook("onRequest", originGuard);
+
+  // 10 attempts per 15 minutes per handle and IP (`docs/02` §8). The key needs
+  // the body, so the limiter runs as a preHandler rather than onRequest.
+  const loginRateLimit = {
+    max: 10,
+    timeWindow: "15 minutes",
+    hook: "preHandler" as const,
+    keyGenerator(request: FastifyRequest) {
+      const body: unknown = request.body;
+      const handle =
+        typeof body === "object" &&
+        body !== null &&
+        "handle" in body &&
+        typeof body.handle === "string"
+          ? body.handle.trim().toLowerCase()
+          : "";
+      return `login:${handle}|${request.ip}`;
+    },
+    // The plugin throws the builder's return value, so it must be an `AppError`
+    // for the app's error handler to answer 429 with the usual body shape.
+    errorResponseBuilder() {
+      return new AppError("rate_limited", "Too many login attempts. Try again in 15 minutes.", 429);
+    },
+  };
+
+  // A public endpoint that burns an argon2 hash per request gets its own cap.
+  const acceptRateLimit = {
+    max: 20,
+    timeWindow: "15 minutes",
+    hook: "preHandler" as const,
+    errorResponseBuilder() {
+      return new AppError("rate_limited", "Too many invite attempts. Try again in 15 minutes.", 429);
+    },
+  };
+
+  app.post("/auth/login", { config: { rateLimit: loginRateLimit } }, async (request, reply) => {
+    const body = loginBody.parse(request.body);
+    const handle = normalizeHandle(body.handle);
+    const account = users.getByHandle(handle);
+
+    if (account === undefined || !account.isActive) {
+      // Same work, same message: the response must not reveal which handles exist.
+      await verifyDecoy(body.password);
+      throw new AppError("invalid_credentials", WRONG_CREDENTIALS, 401);
+    }
+    if (!(await verifyPassword(account.passwordHash, body.password))) {
+      throw new AppError("invalid_credentials", WRONG_CREDENTIALS, 401);
+    }
+
+    const { token } = sessions.create(account.id, userAgentOf(request));
+    setSessionCookie(reply, app.config, token);
+    // Creating the session also stamps `last_seen_at`; report the fresh row.
+    const current = users.getAccount(account.id) ?? account;
+    return { user: users.toProfile(current, presenceOf(app, current.id)) };
+  });
+
+  app.post("/auth/logout", { preHandler: requireUser }, async (request, reply) => {
+    const current = caller(request);
+    sessions.revoke(current.sessionId, current.id);
+    endSession(app.hub, current.id, current.sessionId);
+    clearSessionCookie(reply, app.config);
+    return reply.code(204).send();
+  });
+
+  // The code is part of the URL, and Fastify's access log prints the URL. A
+  // route-level log level keeps the invite code out of the logs (the constraint
+  // is absolute: never log invite codes), at the cost of this route's own
+  // request/response lines.
+  app.post(
+    "/invites/:code/accept",
+    { config: { rateLimit: acceptRateLimit }, logLevel: "warn" },
+    async (request, reply) => {
+      const { code } = codeParams.parse(request.params);
+      const body = acceptBody.parse(request.body);
+      const accepted = await acceptInvite(app.db, {
+        code,
+        handle: body.handle,
+        password: body.password,
+        userAgent: userAgentOf(request),
+      });
+      // A targeted invite changed that account's password, so its other
+      // devices were signed out in the same transaction; drop their sockets too.
+      for (const sessionId of accepted.revokedSessionIds) {
+        endSession(app.hub, accepted.account.id, sessionId);
+      }
+      setSessionCookie(reply, app.config, accepted.token);
+      return {
+        user: users.toProfile(accepted.account, presenceOf(app, accepted.account.id)),
+      };
+    },
+  );
+
+  app.post("/invites", { preHandler: requireAdmin }, async (request, reply) => {
+    const invite = mintInvite(app.db, { createdBy: caller(request).id });
+    reply.code(201);
+    return {
+      invite: {
+        code: invite.code,
+        url: inviteUrl(app.config.publicOrigin, invite.code),
+        expiresAt: invite.expiresAt,
+      },
+    };
+  });
+
+  app.get("/me", { preHandler: requireUser }, async (request) => {
+    const current = caller(request);
+    const account = users.getAccount(current.id);
+    if (account === undefined) throw new AppError("unauthenticated", "Sign in to continue.", 401);
+    return { user: users.toProfile(account, presenceOf(app, account.id)) };
+  });
+
+  app.patch("/me", { preHandler: requireUser }, async (request) => {
+    const current = caller(request);
+    const body = patchBody.parse(request.body);
+    const account = users.updateProfile(current.id, {
+      displayName: body.displayName,
+      statusText: body.statusText,
+      theme: body.theme,
+      themeMode: body.themeMode,
+      transcriptMode: body.transcriptMode,
+    });
+    return { user: users.toProfile(account, presenceOf(app, account.id)) };
+  });
+
+  app.post("/me/password", { preHandler: requireUser }, async (request, reply) => {
+    const current = caller(request);
+    const body = passwordBody.parse(request.body);
+    const account = users.getAccount(current.id);
+    if (account === undefined) throw new AppError("unauthenticated", "Sign in to continue.", 401);
+    if (!(await verifyPassword(account.passwordHash, body.currentPassword))) {
+      throw new AppError("invalid_password", "The current password is wrong.", 400);
+    }
+    const passwordHash = await hashPassword(body.newPassword);
+    users.setPasswordHash(account.id, passwordHash);
+    // `FR-39`: a password change signs every other device out.
+    for (const sessionId of sessions.revokeOthers(account.id, current.sessionId)) {
+      endSession(app.hub, account.id, sessionId);
+    }
+    return reply.code(204).send();
+  });
+
+  app.post("/me/avatar", { preHandler: requireUser }, async (request) => {
+    const current = caller(request);
+    if (!request.isMultipart()) {
+      throw new AppError(
+        "unsupported_media_type",
+        "Send multipart/form-data with an image file.",
+        415,
+      );
+    }
+    const file = await request.file({
+      limits: { fileSize: MAX_AVATAR_BYTES, files: 1 },
+      throwFileSizeLimit: false,
+    });
+    if (file === undefined) throw new AppError("validation", "No file in the request.", 400);
+    const buffer = await file.toBuffer();
+    if (file.file.truncated) {
+      throw new AppError("payload_too_large", "Avatars must be 5 MB or smaller.", 413);
+    }
+    if (buffer.length === 0) throw new AppError("validation", "The file is empty.", 400);
+
+    let stored: StoredImage;
+    try {
+      stored = await app.media.putImage(buffer, "avatar");
+    } catch (error) {
+      if (error instanceof ImageRejectedError) {
+        throw new AppError("unsupported_image", "That file is not an image.", 415);
+      }
+      throw error;
+    }
+
+    const previous = users.getAccount(current.id)?.avatarKey ?? null;
+    users.setAvatarKey(current.id, stored.key);
+    if (previous !== null) await deleteAvatarFiles(app.config.mediaDir, previous);
+
+    const account = users.getAccount(current.id);
+    if (account === undefined) throw new AppError("unauthenticated", "Sign in to continue.", 401);
+    return { user: users.toProfile(account, presenceOf(app, account.id)) };
+  });
+
+  app.get("/users", { preHandler: requireUser }, async (request) => {
+    const query = directoryQuery.parse(request.query);
+    const accounts = users.search(query.q ?? "", DIRECTORY_RESULT_LIMIT);
+    return {
+      users: accounts.map((account) => users.toPublic(account, presenceOf(app, account.id))),
+    };
+  });
+
+  app.get("/users/:id", { preHandler: requireUser }, async (request) => {
+    const { id } = idParams.parse(request.params);
+    const account = users.getAccount(id);
+    if (account === undefined || !account.isActive) {
+      throw new AppError("not_found", "No such user.", 404);
+    }
+    return { user: users.toPublic(account, presenceOf(app, account.id)) };
+  });
+
+  app.get("/users/:id/avatar", { preHandler: requireUser }, async (request, reply) => {
+    const { id } = idParams.parse(request.params);
+    const account = users.getAccount(id);
+    if (account === undefined || !account.isActive || account.avatarKey === null) {
+      throw new AppError("not_found", "No avatar.", 404);
+    }
+    const media = await app.media.openMedia(account.avatarKey);
+    if (media === null) throw new AppError("not_found", "No avatar.", 404);
+    reply
+      .header("cache-control", "private, no-cache")
+      .header("content-type", media.mime)
+      .header("content-length", media.size);
+    return reply.send(media.stream);
+  });
+
+  app.get("/sessions", { preHandler: requireUser }, async (request) => {
+    const current = caller(request);
+    return {
+      sessions: sessions.list(current.id).map((session) => sessions.toInfo(session, current.sessionId)),
+    };
+  });
+
+  app.delete("/sessions/:id", { preHandler: requireUser }, async (request, reply) => {
+    const current = caller(request);
+    const { id } = idParams.parse(request.params);
+    if (!sessions.revoke(id, current.id)) {
+      throw new AppError("not_found", "No such session.", 404);
+    }
+    endSession(app.hub, current.id, id);
+    if (id === current.sessionId) clearSessionCookie(reply, app.config);
+    return reply.code(204).send();
+  });
 };
 
 export default authPlugin;
