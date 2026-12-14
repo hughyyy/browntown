@@ -3,6 +3,7 @@
  * Sessions (`FR-39`, `D-23`): every signed-in device with its last-used time,
  * the current one marked, per-session revoke, and "sign out everywhere".
  * `GET /api/sessions`, `DELETE /api/sessions/:id`, `POST /api/auth/logout`.
+ * The list itself lives in `sessions.ts` so device pairing can refresh it.
  */
 import { onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
@@ -11,48 +12,37 @@ import { ApiError, request } from "../../api";
 import { useSession } from "../../session";
 import { absoluteTime, relativeTime } from "../../ui/format";
 import { announce } from "../../ui/status";
+import { useSessionList } from "./sessions";
 
 const router = useRouter();
 const { signedIn, signOut } = useSession();
+const { sessions, loading, error, refresh } = useSessionList();
 
-const sessions = ref<SessionInfo[]>([]);
-const loading = ref(false);
-const error = ref<string | null>(null);
+const revokeError = ref<string | null>(null);
 const busyId = ref<number | null>(null);
 const signingOut = ref(false);
 
-async function loadSessions(): Promise<void> {
-  if (!signedIn.value) return;
-  loading.value = true;
-  error.value = null;
-  try {
-    const payload = await request<{ sessions: SessionInfo[] }>("/api/sessions");
-    sessions.value = payload.sessions;
-  } catch (cause) {
-    sessions.value = [];
-    error.value =
-      cause instanceof ApiError ? cause.message : "Your sessions could not be loaded.";
-  } finally {
-    loading.value = false;
-  }
-}
-
-onMounted(loadSessions);
+onMounted(() => {
+  if (signedIn.value) void refresh();
+});
 
 async function revoke(session: SessionInfo): Promise<void> {
   busyId.value = session.id;
-  error.value = null;
+  revokeError.value = null;
   try {
     await request<unknown>(`/api/sessions/${session.id}`, { method: "DELETE" });
-    announce(session.current ? "Signed out on this device." : `Revoked ${session.device ?? "the session"}.`);
+    announce(
+      session.current ? "Signed out on this device." : `Revoked ${session.device ?? "the session"}.`,
+    );
     if (session.current) {
       await signOut().catch(() => undefined);
       await router.replace({ name: "login" });
       return;
     }
-    await loadSessions();
+    await refresh();
   } catch (cause) {
-    error.value = cause instanceof ApiError ? cause.message : "The session could not be revoked.";
+    revokeError.value =
+      cause instanceof ApiError ? cause.message : "The session could not be revoked.";
   } finally {
     busyId.value = null;
   }
@@ -60,7 +50,7 @@ async function revoke(session: SessionInfo): Promise<void> {
 
 async function signOutEverywhere(): Promise<void> {
   signingOut.value = true;
-  error.value = null;
+  revokeError.value = null;
   try {
     for (const session of sessions.value) {
       await request<unknown>(`/api/sessions/${session.id}`, {
@@ -72,7 +62,8 @@ async function signOutEverywhere(): Promise<void> {
     announce("Signed out on every device.");
     await router.replace({ name: "login" });
   } catch (cause) {
-    error.value = cause instanceof ApiError ? cause.message : "Not every session could be revoked.";
+    revokeError.value =
+      cause instanceof ApiError ? cause.message : "Not every session could be revoked.";
   } finally {
     signingOut.value = false;
   }
@@ -91,7 +82,7 @@ async function signOutEverywhere(): Promise<void> {
     </p>
 
     <template v-else>
-      <p v-if="error" class="form__error" role="alert">{{ error }}</p>
+      <p v-if="revokeError ?? error" class="form__error" role="alert">{{ revokeError ?? error }}</p>
       <p v-if="loading" class="muted" role="status">Loading sessions…</p>
 
       <ul v-else-if="sessions.length > 0" class="sessions">

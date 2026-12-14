@@ -3,11 +3,15 @@
  * enforced, and a second open of the same file is a no-op.
  */
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import test from "node:test";
 import { openDatabase } from "../../src/server/db.js";
+
+const MIGRATION_DIR = fileURLToPath(new URL("../../db/migrations", import.meta.url));
+const MIGRATION_COUNT = readdirSync(MIGRATION_DIR).filter((f) => f.endsWith(".sql")).length;
 
 const TABLES = [
   "attachments",
@@ -17,6 +21,7 @@ const TABLES = [
   "message_mentions",
   "messages",
   "messages_fts",
+  "pairing_requests",
   "presence_events",
   "push_subscriptions",
   "reactions",
@@ -32,6 +37,7 @@ const INDICES = [
   "idx_conversation_members_user",
   "idx_message_mentions_user",
   "idx_messages_conversation",
+  "idx_pairing_requests_user",
   "idx_sessions_token_hash",
 ];
 
@@ -42,7 +48,7 @@ test("migrations apply once and enable WAL", (t) => {
 
   const db = openDatabase({ path });
   assert.equal(db.raw.pragma("journal_mode", { simple: true }), "wal");
-  assert.equal(db.raw.pragma("user_version", { simple: true }), 1);
+  assert.equal(db.raw.pragma("user_version", { simple: true }), MIGRATION_COUNT);
   assert.equal(db.raw.pragma("foreign_keys", { simple: true }), 1);
   assert.equal(db.raw.pragma("synchronous", { simple: true }), 2); // FULL
 
@@ -59,7 +65,7 @@ test("migrations apply once and enable WAL", (t) => {
 
   // Re-opening an already-migrated file must not re-run the DDL.
   const again = openDatabase({ path });
-  assert.equal(again.raw.pragma("user_version", { simple: true }), 1);
+  assert.equal(again.raw.pragma("user_version", { simple: true }), MIGRATION_COUNT);
   assert.equal(again.get<{ n: number }>("SELECT COUNT(*) AS n FROM users")?.n, 0);
 
   // Foreign keys are enforced, not just declared.

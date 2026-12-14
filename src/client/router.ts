@@ -3,6 +3,7 @@ import { onUnauthorized } from "./api";
 import ChatPage from "./pages/ChatPage.vue";
 import InvitePage from "./pages/InvitePage.vue";
 import LoginPage from "./pages/LoginPage.vue";
+import PairPage from "./pair/PairPage.vue";
 import SettingsPage from "./pages/SettingsPage.vue";
 import { useSession } from "./session";
 
@@ -28,6 +29,8 @@ export const router = createRouter({
     { path: "/login", name: "login", component: LoginPage },
     { path: "/invite/:code", name: "invite", component: InvitePage },
     { path: "/settings", name: "settings", component: SettingsPage },
+    // Public: the new device opens this before it has a session (`FR-41`).
+    { path: "/pair/:code", name: "pair", component: PairPage },
     { path: "/:pathMatch(.*)*", name: "not-found", redirect: "/" },
   ],
 });

@@ -29,6 +29,15 @@ import {
   mintInvite,
 } from "../auth/invites.js";
 import {
+  claimPairingRequest,
+  createPairingRequest,
+  decidePairingRequest,
+  openPairingRequest,
+  pairingStatusForDevice,
+  pairingUrl,
+  pairingViewForOwner,
+} from "../auth/pairing.js";
+import {
   PASSWORD_MAX_LENGTH,
   hashPassword,
   verifyDecoy,
@@ -77,6 +86,15 @@ const passwordBody = z.strictObject({
 const idParams = z.object({ id: z.coerce.number().int().positive() });
 const codeParams = z.object({ code: z.string().min(1).max(INVITE_CODE_MAX_LENGTH) });
 const directoryQuery = z.object({ q: z.string().max(64).optional() });
+const pairingCodeParams = z.object({ code: z.string().min(1).max(100) });
+
+/** The device secret travels in a header, so it never lands in a URL or a log. */
+function pairingSecretOf(request: FastifyRequest): string | null {
+  const header = request.headers["x-pairing-secret"];
+  if (typeof header !== "string") return null;
+  const trimmed = header.trim();
+  return trimmed === "" ? null : trimmed;
+}
 
 function userAgentOf(request: FastifyRequest): string | null {
   return request.headers["user-agent"] ?? null;
@@ -195,6 +213,65 @@ const authPlugin: FastifyPluginAsync = async (app) => {
         expiresAt: invite.expiresAt,
       },
     };
+  });
+
+
+  // --- QR device pairing (`D-35`, `FR-41`) ---------------------------------
+  // The pairing code is part of the URL and Fastify's access log prints the
+  // URL, so these routes log at `warn`, the same rule as invite codes.
+  app.post("/pairing", { preHandler: requireUser, logLevel: "warn" }, async (request, reply) => {
+    const current = caller(request);
+    const pairing = createPairingRequest(app.db, { userId: current.id });
+    reply.code(201);
+    return {
+      code: pairing.code,
+      url: pairingUrl(app.config.publicOrigin, pairing.code),
+      expiresAt: pairing.expiresAt,
+    };
+  });
+
+  app.post("/pairing/:code/open", { logLevel: "warn" }, async (request) => {
+    const { code } = pairingCodeParams.parse(request.params);
+    const opened = openPairingRequest(app.db, {
+      code,
+      userAgent: userAgentOf(request),
+      ip: request.ip,
+    });
+    return { deviceSecret: opened.deviceSecret, expiresAt: opened.expiresAt };
+  });
+
+  app.get("/pairing/:code/status", { logLevel: "warn" }, async (request) => {
+    const { code } = pairingCodeParams.parse(request.params);
+    return pairingStatusForDevice(app.db, { code, secret: pairingSecretOf(request) });
+  });
+
+  app.get("/pairing/:code", { preHandler: requireUser, logLevel: "warn" }, async (request) => {
+    const current = caller(request);
+    const { code } = pairingCodeParams.parse(request.params);
+    return pairingViewForOwner(app.db, { code, userId: current.id });
+  });
+
+  app.post(
+    "/pairing/:code/approve",
+    { preHandler: requireUser, logLevel: "warn" },
+    async (request) => {
+      const current = caller(request);
+      const { code } = pairingCodeParams.parse(request.params);
+      return decidePairingRequest(app.db, { code, userId: current.id, decision: "approve" });
+    },
+  );
+
+  app.post("/pairing/:code/deny", { preHandler: requireUser, logLevel: "warn" }, async (request) => {
+    const current = caller(request);
+    const { code } = pairingCodeParams.parse(request.params);
+    return decidePairingRequest(app.db, { code, userId: current.id, decision: "deny" });
+  });
+
+  app.post("/pairing/:code/claim", { logLevel: "warn" }, async (request, reply) => {
+    const { code } = pairingCodeParams.parse(request.params);
+    const claimed = claimPairingRequest(app.db, { code, secret: pairingSecretOf(request) });
+    setSessionCookie(reply, app.config, claimed.token);
+    return { user: users.toProfile(claimed.account, presenceOf(app, claimed.account.id)) };
   });
 
   app.get("/me", { preHandler: requireUser }, async (request) => {

@@ -6,7 +6,7 @@
 - `auth/guard.ts` + `auth/cookie.ts` `requireUser`/`requireAdmin`, Origin check on non-GET, cookie refresh on the 5-min slide.
 - `sessions/` 256-bit token, SHA-256 stored, 30-day sliding, writes at most every 5 min (also stamps `last_seen_at`), list/revoke/revokeOthers, UA→device.
 - `users/` handle/display/status/theme rules, escaped `LIKE` search (20 cap), profile mapping, replaced-avatar file deletion.
-- `plugins/auth.ts` 15 routes; `cli/admin-create.ts` + `cli/create-admin.ts` (the path package.json names); `test/auth/` 54 tests.
+- `plugins/auth.ts` 15 routes; `cli/admin-create.ts` + `cli/create-admin.ts` (the path package.json names); `test/auth/` 64 tests.
 
 ## Routes (prefix `/api`)
 | Method | Path | Auth | Body → response |
@@ -59,7 +59,7 @@ origin_mismatch`.
 
 ## Outputs
 `npx tsc -p tsconfig.server.json --noEmit` → no output, exit 0.
-`node --import tsx --test test/auth/**` → `tests 54 / pass 54 / fail 0 / duration_ms 4865`.
+`node --import tsx --test test/auth/**` → `tests 64 / pass 64 / fail 0 / duration_ms 5364`.
 
 ```
 login wrong password   → 401 {"error":{"code":"invalid_credentials","message":"Wrong handle or password."}}
@@ -70,3 +70,27 @@ GET /api/me + same    → 401 {"error":{"code":"unauthenticated","message":"Sign
 POST cross-origin     → 403 {"error":{"code":"origin_mismatch","message":"Cross-origin request refused."}}
 NODE_ENV=production   → set-cookie: bt_session=…; Max-Age=2592000; Path=/; HttpOnly; Secure; SameSite=Lax
 ```
+
+## Delta — QR device pairing (2026-12-14, D-35 / FR-41)
+- Migration `002_pairing.sql` (as named): `pairing_requests` + `idx_pairing_requests_user`; code and
+  device secret are SHA-256 at rest; the 2-minute window covers open → approve → claim.
+- `auth/pairing.ts`: 5 codes/hour/user counted from rows (survives restart); a new code denies the live
+  one; `open` records UA, label and masked IP exactly once; status/claim authenticate with
+  `x-pairing-secret` (a header, so no secret in a URL).
+- Routes, all `logLevel: "warn"` (the code is in the URL): `POST /pairing` → 201 `{code,url,expiresAt}`
+  with `url = ${PUBLIC_ORIGIN}/pair/<code>`; `POST /pairing/:code/open` → `{deviceSecret,expiresAt}`;
+  `GET /pairing/:code/status` → `{status,expiresAt}`; `GET /pairing/:code` → `{status,expiresAt,requester}`;
+  `POST /pairing/:code/approve|deny` → `{status}`; `POST /pairing/:code/claim` → `{user}` + `bt_session`.
+- Status union is `pending|approved|denied|claimed|expired`: `claimed` is exposed because the desktop poll
+  must show success (the device stops polling after claiming); `expired` is derived, never stored.
+  `requester` is null before the first open; `requestedAt` is the code's creation time (no open column).
+- Choices: any second `open` is 409 — a UA cannot prove "same device" and re-issuing the secret would hand
+  the pairing to whoever asks second; `deny` also cancels an `approved` request; `approve` only from
+  `pending`; a replaced code becomes `denied`, so the hourly cap counts every minted code.
+- Tests (`test/auth/pairing.test.ts`, 10): happy path with the session listed and revocable, expiry at
+  open/approve/claim, second open, missing/wrong secret, deny, double claim, claim-before-approve,
+  replace + hourly cap, ownership 404s, `maskIp` IPv4/IPv6.
+- Live: open → second device 409 → desktop `pending`, `"Safari on iPhone"`, `127.0.0.x` → approve → claim
+  set `bt_session … HttpOnly` → `/api/sessions` lists `Safari on iPhone` → status `claimed` → re-claim 409.
+- **Requires a one-line fix outside my paths**: `test/foundations/migrations.test.ts:45` and `:62` assert
+  `user_version === 1`; with 002 it is 2 (confirmed failing: actual 2, expected 1). Foundations owns it.
