@@ -18,6 +18,7 @@ Every product decision is closed: `docs/00-decisions.md` (`D-01` … `D-34`).
 | `docs/01-requirements.md` | Functional and non-functional requirements, `FR-*` / `NFR-*` |
 | `docs/02-architecture.md` | Settled system shape, data model, protocol, milestones |
 | `docs/03-hosting.md` | The Linode host as observed, and the deployment idiom it already runs |
+| `docs/04-agents-and-providers.md` | Agents, read-aloud TTS and the provider/admin settings design (not built) |
 | `docs/00-decisions.md` | Decision log — all 34 settled (`D-01` … `D-34`), no open product questions |
 | `CONTEXT.md` | Domain vocabulary — read this before naming anything |
 

@@ -25,3 +25,12 @@ One word per concept. Use these names in code, schema, API and UI copy.
 | **Deleted message** | A message hidden from chat, search, transcripts and media for everyone. The row, body and files are retained server-side and no product surface reveals them. |
 | **Mention** | An `@handle` token in message text that links to the profile and flags the conversation unread for that user. |
 | **Session** | One signed-in device. Carries a hashed token, a last-used time and a revoke flag; revoking drops its sockets. |
+| **Self-conversation** | A user's private conversation with themselves ("notes to self"); pinned, one member, no presence or typing indicator. |
+| **Agent** | An admin-created non-human participant with a handle, display name, avatar and description; no password, no sessions, no presence. Messageable like a person, and only speaks in a group when explicitly added and mentioned. |
+| **Agent rule** | The per-agent configuration: provider, model, system prompt, context limit, allowed tools, tool-call cap, timeout and output cap. |
+| **Agent run** | One invocation: trigger message, tool calls used, status, timing and error. Recorded for the admin console. |
+| **Provider** | A configured external service (Klipy, xAI, OpenRouter, Hugging Face, Scrappey) whose token is stored server-side and only decrypted when a call needs it. |
+| **Function setting** | The mapping from a product function (transcription, agents, TTS, GIF search, web search) to the provider, model and voice that serves it. |
+| **Read aloud** | Speaking a text message through the TTS adapter; one utterance at a time, never attachments. |
+| **Activity strip** | The footer above the composer showing who is typing (bouncing dots) or recording (microphone badge) with stacked avatars. |
+| **Handle change** | A user renaming their handle when free, once per 48 hours; history resolves by user id. |

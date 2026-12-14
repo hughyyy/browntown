@@ -7,6 +7,13 @@ Versions follow semver once something is deployed.
 
 ### Added
 
+- 2026-12-14 — Deployed to `browntown.timetobrown.men` (proxied DNS, Origin CA certificate,
+  Traefik route), voice transcription verified on the host (11 s note in ~4.5 s), nightly
+  backup pull and a five-minute health probe on user timers.
+- 2026-12-14 — Eleven owner feature requests captured as `FR-42`…`FR-52` and `NFR-13`…`NFR-15`
+  with `D-36`…`D-45`; the agent/TTS/provider design and its open questions live in
+  `docs/04-agents-and-providers.md`.
+
 - 2026-12-14 — Initial specification: requirements (`docs/01-requirements.md`), proposed
   architecture (`docs/02-architecture.md`), host survey (`docs/03-hosting.md`), decision
   log (`docs/00-decisions.md`), vocabulary (`CONTEXT.md`).
