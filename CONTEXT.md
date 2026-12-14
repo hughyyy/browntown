@@ -34,3 +34,6 @@ One word per concept. Use these names in code, schema, API and UI copy.
 | **Read aloud** | Speaking a text message through the TTS adapter; one utterance at a time, never attachments. |
 | **Activity strip** | The footer above the composer showing who is typing (bouncing dots) or recording (microphone badge) with stacked avatars. |
 | **Handle change** | A user renaming their handle when free, once per 48 hours; history resolves by user id. |
+| **Agent visibility** | Whether an agent appears in every user's sidebar for DMs, or is hidden and enabled per user. Gates discovery only; conversation members can always interact. |
+| **Entitlement** | A per-user feature gate (e.g. `tts_xai`) that an admin opens. Used to try a paid or risky feature on one account before a wider rollout. |
+| **Agent usage** | One row per agent run: provider, model, tokens and cost, attributed to the invoking user; drives the daily budget and the dashboard breakdown. |

@@ -10,6 +10,10 @@ Versions follow semver once something is deployed.
 - 2026-12-14 — Deployed to `browntown.timetobrown.men` (proxied DNS, Origin CA certificate,
   Traefik route), voice transcription verified on the host (11 s note in ~4.5 s), nightly
   backup pull and a five-minute health probe on user timers.
+- 2026-12-14 — Clarifications: agent context 20 + 50 page + in-conversation keyword search,
+  $5/day spend attributed to the invoking user, per-agent visibility gates, browser-TTS
+  first with per-user xAI entitlement, 72-hour handle reservation, and an admin export,
+  audit log and console log view.
 - 2026-12-14 — Eleven owner feature requests captured as `FR-42`…`FR-52` and `NFR-13`…`NFR-15`
   with `D-36`…`D-45`; the agent/TTS/provider design and its open questions live in
   `docs/04-agents-and-providers.md`.

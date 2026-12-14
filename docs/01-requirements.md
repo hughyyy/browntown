@@ -132,7 +132,7 @@ each names the decision it rests on and the open question it still carries.
 | ID | Requirement |
 |----|-------------|
 | FR-42 | A person who has just redeemed an invite lands on the profile configuration page (display name, avatar, status, theme, transcript mode) instead of the chat list, with a working “Skip for now”. The redirect happens once per account, not on every sign-in. (`D-37`) |
-| FR-43 | A user can change their own handle when the target is free. A successful change starts a 48-hour cooldown before the next one; an admin can change any handle without the cooldown. Messages keep pointing at the user id, so history and mentions resolve to the current handle. (`D-38`) |
+| FR-43 | A user can change their own handle when the target is free. A successful change starts a 48-hour cooldown before the next, and the previous handle stays reserved for 72 hours; admins are exempt from both. Mentions render the account's **current** handle — the message stores a user reference and the display text is resolved at render time — so old messages show the new name. (`D-38`, `O-27`) |
 
 ### 10.2 Conversations and voice
 
@@ -141,17 +141,17 @@ each names the decision it rests on and the open question it still carries.
 | FR-44 | “Notes to self”: every user has a private conversation with themselves, pinned at the top of the conversation list, usable for text, images, GIFs and voice notes, visible and in sync on every signed-in device, and searchable like any other conversation. No presence or typing indicator is shown in it. (`D-36`) |
 | FR-45 | While a voice note plays, when it ends naturally the next consecutive voice note in the same conversation plays automatically — continuing across a run of voice notes until a non-voice message, a gap of more than 5 minutes, the end of the thread, or any pause, stop or seek by the reader. The player carries an “Autoplay” toggle, **on by default**, stored on the account. (`D-39`) |
 | FR-46 | Any text message has a “Read aloud” action; playback is spoken through the TTS adapter with play/pause/stop, one utterance at a time, and never plays attachments. Failure shows an inline error instead of silence. (`D-40`) |
-| FR-47 | Profile settings expose the voice: engine choice (browser, server, xAI) and, for xAI, the voice personality, with a short preview. The choice is stored on the account and applies to “Read aloud”. (`D-40`) |
-| FR-48 | The bottom of a thread shows live activity: for every member typing or recording, their avatar at the strip’s left; the classic three bouncing dots for typing, a microphone badge for recording, up to three avatars with “+N” beyond that, and a text form (“carol is recording”, “carol and bob are typing”). Nothing appears for the reader’s own activity. (`D-45`) |
+| FR-47 | Profile settings expose the voice: engine choice (browser, server, xAI) and, for xAI, the voice personality, with a preview. xAI voice is admin-gated per user: it ships off, is enabled first for the owner, then by user, and the personality selector appears only once that user's gate is open (day-3 decision pending). The choice is stored on the account. (`D-40`) |
+| FR-48 | The bottom of a thread shows live activity in **DMs and groups** (channels keep the no-typing rule of `FR-26`): for every member typing or recording, their avatar at the strip's left; the classic three bouncing dots for typing, a microphone badge for recording, up to three avatars with "+N" beyond that, and a text form ("carol is recording", "carol and bob are typing"). Nothing appears for the reader's own activity. (`D-45`) |
 
 ### 10.3 Agents
 
 | ID | Requirement |
 |----|-------------|
 | FR-49 | An admin can create an agent — handle, display name, avatar, description — that appears in the directory and sidebar exactly like a person and can be messaged directly. Agents have no password, no sessions and no presence; they answer a DM with one response per user message. (`D-41`) |
-| FR-50 | An agent can be added to a group by an owner in the same flow as a person. In a group it speaks only when `@handle`-mentioned, exactly once per mention, and never spontaneously. Removal behaves like a person’s removal. (`D-42`) |
-| FR-51 | Each agent carries configurable rules: provider and model, system prompt, how much conversation context it may read, allowed tools — read conversation context and web search through an adapter — a cap on tool calls per response, a timeout and a response length. One final response per invocation. (`D-43`) |
-| FR-52 | An admin console manages: registered users (search, promote/demote, deactivate, issue a password-reset link), invite links (create, list, revoke, see who used them), agents and their rules, and providers — API tokens for Klipy, xAI, OpenRouter, Hugging Face and Scrappey, never echoed back after saving, plus which provider/model/voice is used for transcription, agents, TTS and GIF search. (`D-44`) |
+| FR-50 | An admin adds an agent to a group or channel (initially admins only; members can later leave with it). In a conversation it speaks only when `@handle`-mentioned, exactly once per mention, and never spontaneously. Anyone in a conversation containing the agent can interact with it regardless of the agent's directory visibility. (`D-42`, `D-48`) |
+| FR-51 | Each agent carries configurable rules: provider and model, personality and system prompt, a default context of the last 20 messages including transcripts, paging back up to 50 more per request with no depth limit, keyword search over multiple terms **limited to the invoking conversation**, web search through an adapter, per-tool toggles and caps, a timeout and an output limit. One final response per invocation; cross-conversation context is forbidden. (`D-43`, `D-46`) |
+| FR-52 | An admin console manages: registered users (search, promote/demote, deactivate, issue a password-reset link), invite links (create, list, revoke, see who used them), agents and their rules, providers — tokens for Klipy, xAI, OpenRouter, Hugging Face and Scrappey, never echoed back after saving — the function→provider/model/voice map, agent spend per user and per agent against a configurable daily budget ($5 default), a data export, an admin-action audit log and a read-only system console log view. (`D-44`, `D-47`, `D-49`) |
 
 ### 10.4 Non-functional additions
 
@@ -159,6 +159,7 @@ each names the decision it rests on and the open question it still carries.
 |----|-------------|
 | NFR-13 | Agent invocations run server-side with a per-conversation rate limit, a hard timeout and a tool-call cap; a failure posts nothing or a clearly marked error, never a half answer, and never blocks chat delivery. |
 | NFR-14 | Provider tokens live server-side only, are masked in the console after saving, are never sent to a client, and changes take effect without a redeploy. |
+| NFR-16 | **Spend and audit.** Every agent invocation records provider, model, tokens and cost, attributed to the invoking user; the console shows per-user and per-agent totals. Admin actions append to an audit log the application never edits. |
 | NFR-15 | TTS, agent and search failures degrade gracefully: the feature that failed says so in place, and the rest of the conversation keeps working. |
 
 ## 11. Out of scope for v1

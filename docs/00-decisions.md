@@ -63,28 +63,26 @@ updated in the same commit.
 |----|----------|--------|
 | D-36 | Every user has a private self-conversation ("notes to self"), pinned first in the list, carrying any message type, synced across devices and searchable, with no presence or typing indicator. | user |
 | D-37 | After redeeming an invite the person lands on profile configuration once (display name, avatar, status, theme, transcript mode) with a skip. | user |
-| D-38 | A user may change their own handle when it is free, with a 48-hour cooldown between changes; admins are exempt. History resolves by user id, not by handle text. | user |
+| D-38 | A user may change their own handle when it is free; a 48-hour cooldown applies between changes and the previous handle stays reserved for 72 hours. Admins are exempt. Mentions render the account's **current** handle: the mention stores a user id and the display text is resolved at render time, so old messages show the new handle. | user |
 | D-39 | Voice notes auto-play consecutively inside a conversation with an in-player toggle, on by default and stored on the account; the run stops at a non-voice message, a >5-minute gap, the end of the thread, or any reader action. | user |
-| D-40 | "Read aloud" for text messages through a TTS adapter with browser, server and xAI implementations; voice engine and xAI personality live in profile settings with a preview. | user |
+| D-40 | Read aloud uses a TTS adapter: browser engine on day 1, server and xAI implementations later. Rollout is admin-gated per user — xAI voice ships off for everyone, enabled first for the owner, then by user. Voice personality is chosen on the profile only once that gate is open (day 3, undecided). | user |
 | D-41 | Agents are admin-created contactable targets with handle, display name, avatar and description; no password, no sessions, no presence; reachable by DM like a person. | user |
 | D-42 | An agent enters a group only when explicitly added, and speaks only when mentioned, once per mention, never spontaneously. | user |
-| D-43 | Agent rules are per agent: provider/model, system prompt, context allowance, tools (read conversation, web search through an adapter), tool-call cap, timeout, response length; exactly one final response. | user |
-| D-44 | The admin console owns users, invites, password resets, agents and provider settings: tokens for Klipy, xAI, OpenRouter, Hugging Face and Scrappey, and which provider/model/voice serves transcription, agents, TTS and GIF search. Tokens are masked after saving. | user |
-| D-45 | The thread footer shows live activity: stacked avatars with bouncing dots for typing, a microphone badge for recording, up to three plus "+N", never the reader's own activity. | user |
+| D-43 | Agent rules per agent: provider/model, personality and system prompt, context allowance, per-tool toggles (read context, keyword search, web search) with caps, timeout and output limit; exactly one final response per invocation. | user |
+| D-44 | The admin console owns users, invites, reset links, agents, providers (Klipy, xAI, OpenRouter, Hugging Face, Scrappey), the function→provider/model/voice map, per-user usage and budgets, data export, an admin-action audit log and a read-only system console log view. Tokens are masked after saving. | user |
+| D-45 | The activity strip shows typing (stacked avatars + bouncing dots) and recording (microphone badge) in **DMs and groups**, up to three plus "+N", and never the reader's own activity. Channels keep the existing no-typing rule (`FR-26`). | user |
+| D-46 | Agent context: the last 20 messages including transcripts by default; the agent may page back up to 50 messages per request with no depth limit, and may keyword-search (multiple terms) **only inside the conversation that invoked it**. Cross-conversation context is forbidden. | user |
+| D-47 | Agent spend: **$5/day** default budget, admin-configurable, attributed to the invoking user (DM sender, or whoever mentioned the agent in a group). The console shows per-user and per-agent breakdown; enforcement is a hard stop (`O-26`). | user |
+| D-48 | Agent provisioning: multiple agents, each with personality, system prompt and per-tool limits. Only admins add agents to groups/channels. Each agent carries a visibility flag — visible to all users for DMs, or hidden from the sidebar and enabled per user; anyone in a conversation containing the agent can always interact with it. | user |
+| D-49 | The admin console gains a data export, an admin-action audit log, and a read-only system console log view (`FR-52`, `NFR-16`). | user |
 
 ## Open — added 2026-12-14
 
 | ID | Question | Round |
 |----|----------|-------|
-| O-17 | Agent storage: a separate `agents` table, or `users.kind IN ('person','agent')` with a nullable password so messages, mentions and FTS keep one author FK? Recommendation: the latter, with the rules in their own table. | next |
-| O-18 | How much conversation may an agent read — last N messages, since it was added, or all history — and do voice transcripts count as context? | next |
-| O-19 | Agent cost controls: per-conversation rate, per-agent daily budget, default timeout and tool-call cap, and whether a failed invocation posts an error bubble or stays silent. | next |
-| O-20 | TTS default engine (browser is free, xAI costs per character), whether server-rendered audio is cached per message, and whether the browser fallback is allowed when the API fails. | next |
-| O-21 | Self-conversation shape: a new `kind='self'` (migration 003) or a `dm` with one member; recommendation: `self`, because the two-member DM invariant is load-bearing. | next |
-| O-22 | Handle changes: reserve the old handle for the cooldown to prevent impersonation, rewrite old `@mentions` or leave them resolving by id, and how long the change is audited. | next |
-| O-23 | Recording indicator: a new client→server `recording` frame with throttling, and whether it appears in channels as well as DMs/groups. | next |
-| O-24 | Provider token storage: application-level encryption at rest with a key in `deploy/.env`, masking rules, rotation, and an admin action log. | next |
-| O-25 | Admin console scope: does it include message moderation/export and an audit trail of admin actions, or strictly the sections listed in `FR-52`? | next |
+| O-24 | Provider token storage: application-level encryption at rest with the key in `deploy/.env`, masking rules, rotation, and an admin action log. Recommendation explained in the reply; needs your yes. | pending |
+| O-26 | Budget enforcement: hard stop at the $5 daily cap versus warning then allow; reset at UTC midnight versus local; whether group invocations draw only the invoking user's budget or also a shared agent budget. | next |
+| O-27 | Mention storage: `message_mentions(message_id, user_id)` plus stored spans for rendering, or a compact `@<id>` token in the body. Recommendation: spans, resolved to the current handle at render time, recomputed on edit. | next |
 
 ## Implementation choices (no product consequence)
 
