@@ -68,7 +68,7 @@ The working pattern, from `/opt/ttb/compose.yaml` and `dynamic/ttb.yml` `[V]`:
 |------|-------|
 | Compose project | `/opt/browntown` (`app` + `stt`), joins `suite-edge` |
 | Data | `/opt/browntown/data` — `browntown.db`, `media/`, `logs/` |
-| Source | `/opt/browntown` is a git clone; `deploy.sh` = `git pull` → `compose build` → `up -d`, image tagged with the git sha, dirty tree refused (`D-17`) |
+| Source | `/opt/browntown`, pushed by `rsync` from the workstation (no git remote, so no pull); `deploy.sh` refuses a dirty tree, tags images with the current sha, builds and restarts (`D-17`) |
 | Route | `/etc/traefik/dynamic/browntown.yml`, modelled on `ttb.yml`: CF-only IP allowlist + security headers + `tls: {}` |
 | Certificate | Cloudflare Origin Certificate at `dynamic/certs/browntown.pem` / `.key` (0600) |
 | Health | `/healthz` polled by the compose healthcheck and by a workstation cron (`D-19`) |
@@ -93,3 +93,22 @@ Incremental cost of BrownTown on this host: **$0**. CPU, memory, disk and transf
 already paid for; media lives on the local disk (`D-24`); the hostname is a subdomain of a
 zone already proxied by Cloudflare (`D-15`); Klipy's key is free (`D-27`). The only new
 spend would be a hosted transcription engine if one is ever swapped in (`D-25`).
+
+## 7. Deployed state (2026-12-14, before DNS)
+
+Verified on the host with the hostname still unproxied:
+
+| Check | Result |
+|-------|--------|
+| `browntown-app:a9123a1` built | yes — build stage moved to `node:24-bookworm` because better-sqlite3 has no prebuild for this ABI and node-gyp needs python3/make/g++ |
+| app container | healthy, `/healthz` → `{"ok":true,"db":"ok","version":"a9123a1"}` |
+| SPA | `/` → 200 `text/html` |
+| `browntown-stt:a9123a1` | built, running, downloading `faster-whisper-small` into the `stt-models` volume |
+| data | `/opt/browntown/data` (bind), owned 1000:1000 — a root-owned bind mount made SQLite answer `SQLITE_CANTOPEN` on the first attempt |
+| admin | `create-admin.js --handle bernie --admin` minted a single-use invite for the real origin |
+| route | **not installed** — needs the DNS record and certificate (see `§5`); nothing is publicly reachable |
+
+Remaining: the Cloudflare side. The zone `timetobrown.men` is not visible to any credential on
+the host (the edge token is scoped to `sichbilden.dev`), so either a zone-scoped API token or a
+manual record is required; with a token, `le` DNS-01 issues the certificate and no Origin
+Certificate is needed.

@@ -13,7 +13,7 @@ services:
       - path: .env
         required: false
     volumes:
-      - ./data:/app/data
+      - ../data:/app/data
     networks:
       suite-edge:
         aliases:
@@ -37,6 +37,49 @@ services:
         max-size: "10m"
         max-file: "3"
 
+  # STT worker: consumes the `transcriptions` queue and writes transcripts +
+  # FTS rows into the app's SQLite file, both through the shared ./data volume
+  # — it needs no edge network. The model cache lives inside the container at
+  # /models; mount a volume there to keep the ~464 MB download across deploys.
+  stt:
+    image: browntown-stt:${GIT_SHA:-dev}
+    build:
+      context: ../workers/stt
+      dockerfile: Dockerfile
+    # DATABASE_PATH/MEDIA_DIR are fixed by the ./data:/data mount; the rest are
+    # overridable from .env (defaults match the worker's, see .env.example).
+    environment:
+      DATABASE_PATH: /data/browntown.db
+      MEDIA_DIR: /data/media
+      MODEL: ${MODEL:-small}
+      DEVICE: ${DEVICE:-cpu}
+      COMPUTE_TYPE: ${COMPUTE_TYPE:-int8}
+      POLL_MS: ${POLL_MS:-1000}
+    volumes:
+      - ../data:/data
+      # Model cache survives image rebuilds (`HF_HOME=/models` in the image).
+      - stt-models:/models
+    depends_on:
+      app:
+        condition: service_healthy
+    restart: unless-stopped
+    # Import check only: the model is downloaded/loaded lazily by the main
+    # process, so this is a liveness probe, not a model-readiness probe.
+    healthcheck:
+      test: ["CMD", "python", "-c", "import faster_whisper"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
 networks:
   suite-edge:
     external: true
+
+volumes:
+  stt-models:

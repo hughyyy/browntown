@@ -1,7 +1,9 @@
 # syntax=docker/dockerfile:1
 
 # ---- build -----------------------------------------------------------------
-FROM node:24-bookworm-slim AS build
+# The full image, not -slim: better-sqlite3 has no prebuild for this Node ABI,
+# so node-gyp needs python3/make/g++ to compile it.
+FROM node:24-bookworm AS build
 WORKDIR /app
 ENV npm_config_update_notifier=false
 
@@ -12,6 +14,14 @@ COPY tsconfig.json tsconfig.server.json tsconfig.client.json vite.config.ts inde
 COPY db ./db
 COPY src ./src
 RUN npm run build
+
+# ---- production dependencies ----------------------------------------------
+# Compiled where the toolchain exists, then handed to the slim runtime.
+FROM node:24-bookworm AS prod-deps
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --no-audit --no-fund \
+    && npm cache clean --force
 
 # ---- runtime ---------------------------------------------------------------
 FROM node:24-bookworm-slim AS runtime
@@ -24,10 +34,8 @@ RUN apt-get update \
 ENV NODE_ENV=production
 WORKDIR /app
 
-COPY package.json package-lock.json ./
-RUN npm ci --omit=dev --no-audit --no-fund \
-    && npm cache clean --force
-
+COPY --from=prod-deps /app/node_modules ./node_modules
+COPY package.json ./
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/db ./db
 
