@@ -25,6 +25,7 @@ import { caller, originGuard, requireAdmin, requireUser } from "../auth/guard.js
 import {
   INVITE_CODE_MAX_LENGTH,
   acceptInvite,
+  hashInviteCode,
   inviteUrl,
   mintInvite,
 } from "../auth/invites.js";
@@ -45,6 +46,8 @@ import {
 } from "../auth/password.js";
 import { AppError } from "../errors.js";
 import { ImageRejectedError, type StoredImage } from "../media/storage.js";
+import { appendAudit } from "../admin/audit.js";
+import adminRoutes from "../admin/routes.js";
 import { TokenKeyError } from "../providers/crypto.js";
 import {
   createProviderService,
@@ -127,6 +130,10 @@ const authPlugin: FastifyPluginAsync = async (app) => {
   const users = createUserService(app.db);
   const sessions = createSessionService(app.db);
   const providers = createProviderService(app.db, { tokenKey: app.config.tokenEncKey });
+
+  // The console's own routes live in their own module; registered here so the
+  // `/api` prefix and the Origin guard apply without touching `app.ts`.
+  await app.register(adminRoutes);
 
   app.addHook("onRequest", originGuard);
 
@@ -222,7 +229,15 @@ const authPlugin: FastifyPluginAsync = async (app) => {
   );
 
   app.post("/invites", { preHandler: requireAdmin }, async (request, reply) => {
-    const invite = mintInvite(app.db, { createdBy: caller(request).id });
+    const current = caller(request);
+    const invite = mintInvite(app.db, { createdBy: current.id });
+    appendAudit(app.db, {
+      actorId: current.id,
+      action: "invite.create",
+      target: `invite:${hashInviteCode(invite.code).slice(0, 12)}`,
+      detail: JSON.stringify({ expiresAt: invite.expiresAt }),
+      ip: request.ip,
+    });
     reply.code(201);
     return {
       invite: {
@@ -393,20 +408,32 @@ const authPlugin: FastifyPluginAsync = async (app) => {
   });
 
   app.get("/users", { preHandler: requireUser }, async (request) => {
+    const current = caller(request);
     const query = directoryQuery.parse(request.query);
-    const accounts = users.search(query.q ?? "", DIRECTORY_RESULT_LIMIT);
+    const accounts = users.search(query.q ?? "", current.id, DIRECTORY_RESULT_LIMIT);
     return {
-      users: accounts.map((account) => users.toPublic(account, presenceOf(app, account.id))),
+      users: accounts.map((account) => ({
+        ...users.toPublic(account, presenceOf(app, account.id)),
+        // Agents are labelled so the client can mark them (`D-41`).
+        kind: account.kind,
+      })),
     };
   });
 
   app.get("/users/:id", { preHandler: requireUser }, async (request) => {
+    const current = caller(request);
     const { id } = idParams.parse(request.params);
     const account = users.getAccount(id);
-    if (account === undefined || !account.isActive) {
+    if (
+      account === undefined ||
+      !account.isActive ||
+      !users.visibleTo(current.id, account)
+    ) {
       throw new AppError("not_found", "No such user.", 404);
     }
-    return { user: users.toPublic(account, presenceOf(app, account.id)) };
+    return {
+      user: { ...users.toPublic(account, presenceOf(app, account.id)), kind: account.kind },
+    };
   });
 
   app.get("/users/:id/avatar", { preHandler: requireUser }, async (request, reply) => {
@@ -447,7 +474,17 @@ const authPlugin: FastifyPluginAsync = async (app) => {
   app.patch("/admin/users/:id/handle", { preHandler: requireAdmin }, async (request) => {
     const { id } = idParams.parse(request.params);
     const body = handleBody.parse(request.body);
+    const before = users.getAccount(id)?.handle ?? null;
     const account = changeHandleAsAdmin(app.db, { userId: id, handle: body.handle });
+    if (before !== null && before !== account.handle) {
+      appendAudit(app.db, {
+        actorId: caller(request).id,
+        action: "user.handle",
+        target: `@${before}`,
+        detail: JSON.stringify({ from: before, to: account.handle }),
+        ip: request.ip,
+      });
+    }
     return { user: users.toPublic(account, presenceOf(app, account.id)) };
   });
   // `FR-52a` / `D-44`: the provider registry. Tokens are write-only (`D-50`);
@@ -462,7 +499,15 @@ const authPlugin: FastifyPluginAsync = async (app) => {
     }
     const body = providerTokenBody.parse(request.body);
     try {
-      return providers.setProviderToken(name, body.token);
+      const status = providers.setProviderToken(name, body.token);
+      appendAudit(app.db, {
+        actorId: caller(request).id,
+        action: "provider.token.set",
+        target: `provider:${name}`,
+        detail: JSON.stringify({ last4: status.last4 }),
+        ip: request.ip,
+      });
+      return status;
     } catch (error) {
       if (error instanceof TokenKeyError) {
         throw new AppError(
@@ -481,7 +526,14 @@ const authPlugin: FastifyPluginAsync = async (app) => {
     if (!isProviderName(name)) {
       throw new AppError("invalid_provider", `Unknown provider "${raw}".`, 400);
     }
-    providers.removeProviderToken(name);
+    const removed = providers.removeProviderToken(name);
+    appendAudit(app.db, {
+      actorId: caller(request).id,
+      action: "provider.token.delete",
+      target: `provider:${name}`,
+      detail: JSON.stringify({ removed }),
+      ip: request.ip,
+    });
     return reply.code(204).send();
   });
 
@@ -498,7 +550,15 @@ const authPlugin: FastifyPluginAsync = async (app) => {
     if (!isFunctionProvider(provider)) {
       throw new AppError("invalid_provider", `Unknown provider "${body.provider}".`, 400);
     }
-    return providers.setFunction(name, { provider, model: body.model, voice: body.voice });
+    const setting = providers.setFunction(name, { provider, model: body.model, voice: body.voice });
+    appendAudit(app.db, {
+      actorId: caller(request).id,
+      action: "function.set",
+      target: `function:${name}`,
+      detail: JSON.stringify(setting),
+      ip: request.ip,
+    });
+    return setting;
   });
 
 };

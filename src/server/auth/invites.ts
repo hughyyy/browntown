@@ -80,13 +80,14 @@ interface InviteRow {
   expires_at: number;
   used_by: number | null;
   used_at: number | null;
+  revoked_at: number | null;
 }
 
 /** Conditional claim: throws when the invite was used in the meantime. */
 function claimInvite(db: Db, codeHash: string, usedBy: number, now: number): void {
   const result = db.run(
     `UPDATE invites SET used_by = ?, used_at = ?
-      WHERE code_hash = ? AND used_at IS NULL AND expires_at > ?`,
+      WHERE code_hash = ? AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ?`,
     usedBy,
     now,
     codeHash,
@@ -125,7 +126,12 @@ export async function acceptInvite(
   const codeHash = hashInviteCode(input.code);
   const at = now();
   const invite = db.get<InviteRow>(`SELECT * FROM invites WHERE code_hash = ?`, codeHash);
-  if (invite === undefined || invite.used_at !== null || invite.expires_at <= at) {
+  if (
+    invite === undefined ||
+    invite.used_at !== null ||
+    invite.revoked_at !== null ||
+    invite.expires_at <= at
+  ) {
     throw invalidInvite();
   }
 

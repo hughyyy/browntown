@@ -6,7 +6,7 @@
 - `auth/guard.ts` + `auth/cookie.ts` `requireUser`/`requireAdmin`, Origin check on non-GET, cookie refresh on the 5-min slide.
 - `sessions/` 256-bit token, SHA-256 stored, 30-day sliding, writes at most every 5 min (also stamps `last_seen_at`), list/revoke/revokeOthers, UA→device.
 - `users/` handle/display/status/theme rules, escaped `LIKE` search (20 cap), profile mapping, replaced-avatar file deletion.
-- `plugins/auth.ts` 15 routes; `cli/admin-create.ts` + `cli/create-admin.ts` (the path package.json names); `test/auth/` 86 tests.
+- `plugins/auth.ts` 15 routes; `cli/admin-create.ts` + `cli/create-admin.ts` (the path package.json names); `test/auth/` 95 tests.
 
 ## Routes (prefix `/api`)
 | Method | Path | Auth | Body → response |
@@ -59,7 +59,7 @@ origin_mismatch`.
 
 ## Outputs
 `npx tsc -p tsconfig.server.json --noEmit` → no output, exit 0.
-`node --import tsx --test test/auth/**` → `tests 86 / pass 86 / fail 0 / duration_ms 4999`.
+`node --import tsx --test test/auth/**` → `tests 95 / pass 95 / fail 0 / duration_ms 5094`.
 
 ```
 login wrong password   → 401 {"error":{"code":"invalid_credentials","message":"Wrong handle or password."}}
@@ -140,3 +140,31 @@ NODE_ENV=production   → set-cookie: bt_session=…; Max-Age=2592000; Path=/; H
   defaults + upsert + `local` + 400s, short-token masking, a foreign key cannot read.
 - Live: 5 statuses → PUT xai (`last4: "ijkl"`) → list without the token, row `v1:01234567:…` → tts → xai/eve →
   merged function list → unknown provider/function 400.
+
+## Delta — admin console server (2026-12-14, FR-52, D-49 / D-54)
+- `007_admin_console.sql`: `invites.revoked_at` plus `admin_audit`. Revocation is a column, not a delete;
+  `acceptInvite` and the claim `UPDATE` now also refuse `revoked_at IS NOT NULL`.
+- `admin/audit.ts`: `appendAudit` (masked IP, JSON `detail`, never a secret) and `listAudit` (newest first,
+  `before` = the previous page's last `at`).
+- `admin/log-buffer.ts`: `logBuffer` keeps the last 500 pino JSON lines; any key matching
+  token/secret/password/authorization becomes `[redacted]`; unparseable lines are dropped.
+  `logBufferStream.write(line)` is ready for `app.ts` to add as a second pino destination.
+- `admin/service.ts` + `admin/routes.ts`, registered from the `/api` plugin so `app.ts` is untouched:
+  `GET /admin/users?q=&limit=`, `PATCH /admin/users/:id {isAdmin?,isActive?,handle?}`,
+  `POST /admin/users/:id/reset-link` → `{url,expiresAt}`, `GET /admin/invites` (id = 12 hex of the hash),
+  `DELETE /admin/invites/:id` (404 unknown, 409 `invite_used`, idempotent when already revoked),
+  `GET /admin/audit?limit=&before=`, `GET /admin/export`, `GET /admin/logs?limit=`.
+- Audit actions: `user.promote|demote|activate|deactivate|handle|reset_link`, `invite.create|revoke`,
+  `provider.token.set|delete`, `function.set`. One row per changed field, in the same transaction as the
+  change, so a refused mutation leaves no row (self-deactivation → 400 `cannot_deactivate_self`).
+- `users.kind` belongs to the agents worker: until that migration lands, the console reports `person`
+  (one `pragma_table_info` probe per list). No agents are created here.
+- `GET /admin/export` → `{exportedAt, users, invites, conversations, providers, functions}` with no hashes,
+  no token/ciphertext and no message bodies; the test walks every key against /password|secret|token|ciphertext/i.
+- Tests (`admin-console.test.ts`, 9): list/kind/`q`/limit, per-field audit rows with actor/target/ip,
+  self-deactivation refused with no audit, reset link → redeem → login, invite list + revoke + refused
+  redemption, audit ordering/pagination with explicit timestamps, export assertions, log redaction through
+  the stream, 403/401 on all eight routes.
+- Live: users list → invite mint → revoke 204 → list shows `revokedAt` → the code is refused 400 → audit
+  newest-first (`invite.revoke`, `invite.create`) with `127.0.0.x`. `GET /admin/logs` is empty until
+  `app.ts` wires `logBufferStream`.

@@ -28,8 +28,12 @@ export const DIRECTORY_RESULT_LIMIT = 20;
 const THEME_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/;
 
+export type AccountKind = "person" | "agent";
+
 /** A stored user plus the fields the shared `User` does not carry. */
 export interface Account extends User {
+  /** `agent` rows are provisioned by admins and never log in (`D-41`). */
+  kind: AccountKind;
   preferences: UserPreferences;
   /** NULL until the first-run profile step is finished (`FR-42`). */
   onboardedAt: number | null;
@@ -57,6 +61,7 @@ export interface MeProfile extends PublicUser {
 
 interface UserRow {
   id: number;
+  kind: AccountKind;
   handle: string;
   display_name: string;
   password_hash: string;
@@ -76,6 +81,7 @@ interface UserRow {
 function mapAccount(row: UserRow): Account {
   return {
     id: row.id,
+    kind: row.kind,
     handle: row.handle,
     displayName: row.display_name,
     passwordHash: row.password_hash,
@@ -149,7 +155,7 @@ export function normalizeTheme(raw: string | null): string | null {
 }
 
 /** SQLite's `LIKE` treats ASCII case-insensitively; only wildcards need escaping. */
-function escapeLike(value: string): string {
+export function escapeLike(value: string): string {
   return value.replace(/[\\%_]/g, (character) => `\\${character}`);
 }
 
@@ -182,7 +188,9 @@ export interface UserService {
   setActive(id: number, active: boolean): void;
   /** Stamps the first-run step once; a second call leaves the time alone. */
   setOnboarded(id: number, at?: number): void;
-  search(query: string, limit?: number): Account[];
+  search(query: string, viewerId: number, limit?: number): Account[];
+  /** `D-48`: a private agent is visible only to users granted `agent_access`. */
+  visibleTo(viewerId: number, account: Account): boolean;
   toPublic(account: Account, presence: Presence): PublicUser;
   toProfile(account: Account, presence: Presence): MeProfile;
 }
@@ -295,15 +303,25 @@ export function createUserService(db: Db, options: { now?: () => number } = {}):
       );
     },
 
-    search(query: string, limit = DIRECTORY_RESULT_LIMIT): Account[] {
+    search(query: string, viewerId: number, limit = DIRECTORY_RESULT_LIMIT): Account[] {
+      // People are always listed; agents only when public or granted (`D-48`).
+      const visible = `(kind = 'person' OR EXISTS (
+            SELECT 1 FROM agent_configs ac
+             WHERE ac.user_id = users.id
+               AND (ac.is_public = 1 OR EXISTS (
+                     SELECT 1 FROM agent_access aa
+                      WHERE aa.agent_user_id = users.id AND aa.user_id = ?
+                   ))
+          ))`;
       const term = query.trim();
       if (term === "") {
         return db
           .all<UserRow>(
             `SELECT * FROM users
-              WHERE is_active = 1
+              WHERE is_active = 1 AND ${visible}
               ORDER BY display_name COLLATE NOCASE, id
               LIMIT ?`,
+            viewerId,
             limit,
           )
           .map(mapAccount);
@@ -314,6 +332,7 @@ export function createUserService(db: Db, options: { now?: () => number } = {}):
         .all<UserRow>(
           `SELECT * FROM users
             WHERE is_active = 1
+              AND ${visible}
               AND (handle LIKE ? ESCAPE '\\' OR display_name LIKE ? ESCAPE '\\')
             ORDER BY CASE
                        WHEN handle LIKE ? ESCAPE '\\' OR display_name LIKE ? ESCAPE '\\'
@@ -322,6 +341,7 @@ export function createUserService(db: Db, options: { now?: () => number } = {}):
                      display_name COLLATE NOCASE,
                      id
             LIMIT ?`,
+          viewerId,
           needle,
           needle,
           prefix,
@@ -329,6 +349,21 @@ export function createUserService(db: Db, options: { now?: () => number } = {}):
           limit,
         )
         .map(mapAccount);
+    },
+
+    visibleTo(viewerId: number, account: Account): boolean {
+      if (account.kind === "person") return true;
+      const row = db.get<{ ok: number }>(
+        `SELECT 1 AS ok FROM agent_configs ac
+          WHERE ac.user_id = ?
+            AND (ac.is_public = 1 OR EXISTS (
+                  SELECT 1 FROM agent_access aa
+                   WHERE aa.agent_user_id = ac.user_id AND aa.user_id = ?
+                ))`,
+        account.id,
+        viewerId,
+      );
+      return row !== undefined;
     },
 
     toPublic(account: Account, presence: Presence): PublicUser {
@@ -362,6 +397,10 @@ export function createUserService(db: Db, options: { now?: () => number } = {}):
  * where `away` is not observable.
  */
 export function presenceOf(app: FastifyInstance, userId: number): Presence {
+  // Agents have no presence at all (`D-41`): even a socket registered against
+  // one reports offline, so the UI never shows them online.
+  const kind = app.db.get<{ kind: string }>(`SELECT kind FROM users WHERE id = ?`, userId)?.kind;
+  if (kind === "agent") return "offline";
   const presence = app.presence;
   if (presence !== undefined) return presence.state(userId);
   return app.hub.isOnline(userId) ? "online" : "offline";
