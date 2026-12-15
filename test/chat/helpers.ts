@@ -80,6 +80,7 @@ export interface MessageShape {
     } | null;
   }[];
   mentions: number[];
+  mentionSpans: { userId: number; start: number; length: number }[];
   reactions: { emoji: string; userIds: number[] }[];
 }
 

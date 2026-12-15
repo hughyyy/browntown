@@ -14,6 +14,7 @@
 import type {
   Attachment,
   AttachmentKind,
+  MentionSpan,
   Message,
   Reaction,
   TranscriptionStatus,
@@ -64,8 +65,10 @@ export interface MessageAttachment extends Attachment {
  * transcription state. Frames stay `Message` (the protocol schema strips the extra
  * field); the REST surfaces carry it so a reload does not wait for a live frame.
  */
-export interface MessageView extends Omit<Message, "attachments"> {
+export interface MessageView extends Omit<Message, "attachments" | "mentionSpans"> {
   attachments: MessageAttachment[];
+  /** Every `@handle` that resolved to an active user, in text order. */
+  mentionSpans: MentionSpan[];
 }
 
 export interface MessagePage {
@@ -147,14 +150,32 @@ function uniqueIds(ids: readonly number[] | undefined): number[] {
   return [...new Set(ids)];
 }
 
-/** Handles are lowercase `[a-z0-9_]`; the token may follow any non-word character. */
-function parseMentionHandles(body: string): string[] {
-  const handles = new Set<string>();
-  for (const match of body.matchAll(/(?:^|[^\w])@([a-z0-9_]{3,32})/gi)) {
+interface MentionMatch {
+  handle: string;
+  /** Index of the `@` in the body. */
+  start: number;
+  /** `@` plus the handle. */
+  length: number;
+}
+
+/**
+ * `@handle` tokens with a word boundary on both sides: the character before the
+ * `@` is not a word character, and the token is not continued by one. Offsets
+ * are string indices into the body; the handle is lower-cased for lookup.
+ */
+function parseMentions(body: string): MentionMatch[] {
+  const matches: MentionMatch[] = [];
+  for (const match of body.matchAll(/(?:^|[^\w])@([a-z0-9_]{3,32})\b/gi)) {
     const handle = match[1];
-    if (handle) handles.add(handle.toLowerCase());
+    if (handle === undefined) continue;
+    const length = handle.length + 1;
+    matches.push({
+      handle: handle.toLowerCase(),
+      start: match.index + match[0].length - length,
+      length,
+    });
   }
-  return [...handles];
+  return matches;
 }
 
 const graphemeSegmenter = new Intl.Segmenter("en", { granularity: "grapheme" });
@@ -245,6 +266,23 @@ export function createMessageService(options: MessageServiceOptions): MessageSer
       mentionsByMessage.set(row.message_id, mentions);
     }
 
+    const mentionSpansByMessage = new Map<number, MentionSpan[]>();
+    for (const row of db.all<{
+      message_id: number;
+      user_id: number;
+      start: number;
+      length: number;
+    }>(
+      `SELECT message_id, user_id, start, length FROM message_mention_spans
+        WHERE message_id IN (${ph})
+        ORDER BY message_id, start`,
+      ...ids,
+    )) {
+      const spans = mentionSpansByMessage.get(row.message_id) ?? [];
+      spans.push({ userId: row.user_id, start: row.start, length: row.length });
+      mentionSpansByMessage.set(row.message_id, spans);
+    }
+
     const reactionsByMessage = new Map<number, Reaction[]>();
     for (const row of db.all<ReactionRow>(
       `SELECT message_id, user_id, emoji FROM reactions
@@ -269,20 +307,45 @@ export function createMessageService(options: MessageServiceOptions): MessageSer
       deletedAt: row.deleted_at,
       attachments: attachmentsByMessage.get(row.id) ?? [],
       mentions: mentionsByMessage.get(row.id) ?? [],
+      mentionSpans: mentionSpansByMessage.get(row.id) ?? [],
       reactions: reactionsByMessage.get(row.id) ?? [],
     }));
   }
 
-  /** Active users whose handle appears in the text; order is not significant. */
-  function mentionCandidates(handles: string[]): number[] {
-    if (handles.length === 0) return [];
+  /** handle → active user id; unknown and deactivated handles are absent. */
+  function resolveMentions(matches: MentionMatch[]): Map<string, number> {
+    const handles = [...new Set(matches.map((match) => match.handle))];
+    if (handles.length === 0) return new Map();
     const ph = placeholders(handles.length);
-    return db
-      .all<{ id: number }>(
-        `SELECT id FROM users WHERE handle IN (${ph}) AND is_active = 1`,
-        ...handles,
-      )
-      .map((row) => row.id);
+    return new Map(
+      db
+        .all<{ id: number; handle: string }>(
+          `SELECT id, handle FROM users WHERE handle IN (${ph}) AND is_active = 1`,
+          ...handles,
+        )
+        .map((row) => [row.handle, row.id]),
+    );
+  }
+
+  /** Records where each resolved mention sits; unknown handles are skipped. */
+  function insertMentionSpans(
+    messageId: number,
+    matches: MentionMatch[],
+    resolved: Map<string, number>,
+  ): void {
+    for (const match of matches) {
+      const userId = resolved.get(match.handle);
+      if (userId === undefined) continue;
+      db.run(
+        `INSERT OR IGNORE INTO message_mention_spans
+           (message_id, user_id, start, length)
+         VALUES (?, ?, ?, ?)`,
+        messageId,
+        userId,
+        match.start,
+        match.length,
+      );
+    }
   }
 
   /** Writes mention rows only for users who can read the conversation already. */
@@ -387,7 +450,9 @@ export function createMessageService(options: MessageServiceOptions): MessageSer
 
       if (body.trim() !== "") {
         db.run(`INSERT INTO messages_fts (body, message_id) VALUES (?, ?)`, body, id);
-        const candidates = mentionCandidates(parseMentionHandles(body));
+        const matches = parseMentions(body);
+        const resolved = resolveMentions(matches);
+        const candidates = [...new Set(resolved.values())];
         if (conversation.kind === "channel") {
           // A mention in a channel is a product signal to the person: give them
           // the membership row (unread starts at the mention) if they had none.
@@ -404,6 +469,7 @@ export function createMessageService(options: MessageServiceOptions): MessageSer
           }
         }
         insertMentionRows(id, conversationId, authorId, candidates);
+        insertMentionSpans(id, matches, resolved);
       }
       return id;
     });
@@ -439,12 +505,11 @@ export function createMessageService(options: MessageServiceOptions): MessageSer
       db.run(`INSERT INTO messages_fts (body, message_id) VALUES (?, ?)`, body, messageId);
       // Mentions follow the current text; an edit cannot widen who may read it.
       db.run(`DELETE FROM message_mentions WHERE message_id = ?`, messageId);
-      insertMentionRows(
-        messageId,
-        row.conversation_id,
-        authorId,
-        mentionCandidates(parseMentionHandles(body)),
-      );
+      db.run(`DELETE FROM message_mention_spans WHERE message_id = ?`, messageId);
+      const matches = parseMentions(body);
+      const resolved = resolveMentions(matches);
+      insertMentionRows(messageId, row.conversation_id, authorId, [...new Set(resolved.values())]);
+      insertMentionSpans(messageId, matches, resolved);
     });
 
     const message = loadMessages([readMessageRow(messageId)])[0];
@@ -473,8 +538,11 @@ export function createMessageService(options: MessageServiceOptions): MessageSer
         clock(),
         messageId,
       );
-      // A deleted message must never come back from search (`D-10`).
+      // A deleted message must never come back from search or render a stale
+      // mention (`D-10`); spans are derived data, like the FTS row. The body,
+      // mentions and attachment rows stay for history.
       db.run(`DELETE FROM messages_fts WHERE CAST(message_id AS INTEGER) = ?`, messageId);
+      db.run(`DELETE FROM message_mention_spans WHERE message_id = ?`, messageId);
     });
 
     hub.broadcast(row.conversation_id, {
