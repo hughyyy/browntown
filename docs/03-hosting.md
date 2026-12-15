@@ -68,7 +68,7 @@ The working pattern, from `/opt/ttb/compose.yaml` and `dynamic/ttb.yml` `[V]`:
 |------|-------|
 | Compose project | `/opt/browntown` (`app` + `stt`), joins `suite-edge` |
 | Data | `/opt/browntown/data` — `browntown.db`, `media/`, `logs/` |
-| Source | `/opt/browntown`, pushed by `bash deploy/push.sh` from the workstation (no git remote, so no pull); the script excludes `deploy/.env`, then `deploy.sh` refuses a dirty tree, tags images with the current sha, builds and restarts (`D-17`) |
+| Source | `/opt/browntown`, pushed by `bash deploy/push.sh` from the workstation (no git remote, so no pull). It never deletes host files unless `PRUNE=1`, and always excludes `deploy/.env` and `data/`; `deploy.sh` then refuses a dirty tree, tags images with the current sha, builds and restarts (`D-17`) |
 | Route | `/etc/traefik/dynamic/browntown.yml`, modelled on `ttb.yml`: CF-only IP allowlist + security headers + `tls: {}` |
 | Certificate | Cloudflare Origin Certificate at `dynamic/certs/browntown.pem` / `.key` (0600) |
 | Health | `/healthz` polled by the compose healthcheck and by a workstation cron (`D-19`) |
