@@ -10,6 +10,11 @@ Versions follow semver once something is deployed.
 - 2026-12-14 — Deployed to `browntown.timetobrown.men` (proxied DNS, Origin CA certificate,
   Traefik route), voice transcription verified on the host (11 s note in ~4.5 s), nightly
   backup pull and a five-minute health probe on user timers.
+- 2026-12-15 — Governance requests captured as `FR-53`…`FR-63` and `NFR-17`/`NFR-18` with
+  `D-55`…`D-60`: polls (yes/no, fixed, member-added, single/multi), actions proposed by a
+  yes/no vote and applied on pass, per-channel background and topic, pinned messages, name
+  flair, and a 50-token daily allowance spent on polls, proposals and agent invocations.
+  Design in `docs/06-governance.md`; `O-28`…`O-37` are open.
 - 2026-12-15 — All eleven requested features implemented and deployed across five waves:
   profile-first onboarding and handle changes with a 72-hour reservation (FR-42/43), notes
   to self (FR-44), consecutive voice-note autoplay (FR-45), read-aloud TTS with the xAI

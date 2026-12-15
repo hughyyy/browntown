@@ -162,10 +162,54 @@ each names the decision it rests on and the open question it still carries.
 | NFR-16 | **Spend and audit.** Every agent invocation records provider, model, tokens and cost, attributed to the invoking user; the console shows per-user and per-agent totals and enforces one aggregate daily cap. Admin actions append to an audit log the application never edits. |
 | NFR-15 | TTS, agent and search failures degrade gracefully: the feature that failed says so in place, and the rest of the conversation keeps working. |
 
-## 11. Out of scope for v1
+## 11. Governance: polls, actions, tokens (added 2026-12-15)
+
+Owner-stated feature set. Decisions `D-55`…`D-60`; open questions `O-28`…`O-37` in
+`docs/00-decisions.md`; the model and flows are in `docs/06-governance.md`.
+
+### 11.1 Polls
+
+| ID | Requirement |
+|----|-------------|
+| FR-53 | Any member with enough tokens can create a poll in a group or channel: a question (≤200 chars), a kind — `yes_no`, fixed `options`, or `open` answers — and `single` or `multiple` choice. Fixed polls carry 2–10 options; a poll may carry a duration (default 24 h) and closes early on the creator’s or an owner/admin’s request. Results update live, show counts and voters on hover, and a closed poll shows the final tally. (`D-57`) |
+| FR-54 | In an `open` poll any member may add an option (≤80 chars) until the poll closes; duplicates are refused case-insensitively and each added option shows who added it. One vote per member (per option for `multiple`); a vote may be changed until close. |
+
+### 11.2 Channel surfaces
+
+| ID | Requirement |
+|----|-------------|
+| FR-55 | A channel carries a **background image**, shown behind the message pane with a contrast-safe overlay, legible in every theme. Uploaded through the media path, served only to members, replaced or cleared by an owner/admin or by a passed action. |
+| FR-56 | A channel carries a short **topic** (≤140 chars) shown in its header, editable by an owner/admin. |
+| FR-57 | Any member can **pin** a message; up to 5 pins per conversation, listed in a panel from the header, with the pinning user and time. Unpinning follows the same rule as pinning. Pins survive edits and disappear with a deleted message. |
+| FR-58 | A user may set a **flair** — a short label (≤24 chars, letters/numbers/emoji) shown next to their display name everywhere. It can be removed, or set for a period, by a passed action (`FR-59`). (`D-59`) |
+
+### 11.3 Actions and proposals
+
+| ID | Requirement |
+|----|-------------|
+| FR-59 | An **action** is a named, parameterised change the server can apply. The initial catalogue: `set_channel_background`, `set_channel_topic`, `set_member_flair`, `strip_member_flair` (with an optional duration), `set_member_voice` (TTS voice/model). Proposing an action opens a **yes/no poll** attached to it; the proposer is recorded with the parameters, and when the poll passes the server applies the change and records the result. A failed application notifies the proposer and is logged, never rolled back silently. (`D-58`) |
+| FR-60 | The catalogue and the token price of each action are data, editable in the admin console; a new or edited action is itself an object that can be proposed and voted on (for example “remove X’s flair for 7 days”), so governance can change governance. (`D-58`) |
+
+### 11.4 Tokens
+
+| ID | Requirement |
+|----|-------------|
+| FR-61 | Every account holds a **token balance**. At UTC midnight the balance is reset to **50** (unspent tokens do not accrue); the balance is public on the profile card and in the member list. (`D-55`) |
+| FR-62 | Starting a poll, proposing an action and invoking an agent each cost **5 tokens** by default (the price is per action in the catalogue), deducted from the invoking user at the moment of the attempt; an insufficient balance blocks the action with a clear message and spends nothing. (`D-56`) |
+| FR-63 | A token **ledger** records every grant and spend with reason, reference (poll, action, agent run) and timestamp; the balance is always derivable from it, and the ledger is visible to the user and to admins. No transfer between users in v1 (`O-37`). |
+
+### 11.5 Non-functional additions
+
+| ID | Requirement |
+|----|-------------|
+| NFR-17 | **Ledger integrity.** A spend and the action it pays for commit in one transaction; a retried request never double-charges; balances never go negative. |
+| NFR-18 | **Governance observability.** Every poll, vote, proposal, execution and token spend emits an operator event (`FR-52` console), with identifiers but no message bodies. |
+
+## 12. Out of scope for v1
 
 Voice/video calls, screen sharing, message threads, forwarding, pinning, disappearing
 messages, per-message read receipts, generic file attachments, Web Push notifications (v2),
 admin moderation read access, revealing deleted messages, agent-initiated messages without
-a mention, agent tool use beyond conversation context and web search, federation, multiple
-workspaces, native apps, SMS/email notifications, payments, message import from WhatsApp.
+a mention, agent tool use beyond conversation context and web search, token transfers between
+users, free-form user-defined action types, federation, multiple workspaces, native apps,
+SMS/email notifications, payments, message import from WhatsApp.

@@ -38,3 +38,11 @@ One word per concept. Use these names in code, schema, API and UI copy.
 | **Entitlement** | A per-user feature gate (e.g. `tts_xai`) that an admin opens. Used to try a paid or risky feature on one account before a wider rollout. |
 | **Agent usage** | One row per agent run: provider, model, tokens and cost, attributed to the invoking user; drives the daily budget and the dashboard breakdown. |
 | **Group owner** | The group's creator and the only member who may remove others or rename the group. Not transferable by members; a site admin can reassign it. An owner who leaves leaves no owner. |
+| **Poll** | A question in a conversation with yes/no, fixed or member-added options, single or multiple choice, open until closed or its deadline. |
+| **Action** | A named, parameterised change the server can apply (background, topic, flair, voice). Not free-form: only catalogue kinds execute. |
+| **Proposal** | A yes/no poll attached to an action; a pass applies it, a failure is recorded and reported. |
+| **Token** | The daily allowance (50) that proposals, polls and agent invocations cost; public balance, private ledger. |
+| **Ledger** | Append-only grant/spend rows from which the balance is derived; the only source of truth for tokens. |
+| **Flair** | A short label a user shows beside their display name; removable by a passed action. |
+| **Pin** | A message kept in the conversation's header panel, with pinner and time. |
+| **Topic** | One line in a channel header, editable by its owner or an admin. |

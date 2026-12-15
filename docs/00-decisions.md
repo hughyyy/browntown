@@ -80,10 +80,25 @@ updated in the same commit.
 | D-52 | Mentions are stored as spans (offset, length, user id) beside `message_mentions`; the display text is resolved from the account's current handle at render time, and an edit recomputes spans. A handle change rewrites nothing. | user |
 | D-53 | Group rights: creation needs only the creator, who is the **group owner**; any member may add; removal is the owner or the member themselves; no promotion; an emptied group is deleted. | user |
 | D-54 | Site-admin inspection is metadata-only: every group and channel's name, owner, member list, creation date and message count, with the power to transfer ownership. No message bodies and no removal rights, so `D-30` stands. The role is `owner` in the model, labelled "Group owner" in groups. | user |
+| D-55 | Tokens: every account holds 50 at each UTC midnight, reset rather than accrued; the balance is public on the profile card and member list. | user |
+| D-56 | Prices are data: 5 tokens by default to start a poll, propose an action or invoke an agent; per-action costs are configurable later. | user |
+| D-57 | Polls support yes/no, fixed custom options and member-added answers, with single or multiple choice. | user |
+| D-58 | Actions are first-class, parameterised changes; a proposal is a yes/no poll and a pass applies the change. Creating, editing or removing an action is itself an action, so governance changes by the same mechanism. | user |
+| D-59 | Channels carry a background and a topic; messages can be pinned; users can set a flair on their name, removable by a passed action. | user |
+| D-60 | The action catalogue and every price are data editable from the admin console. | user |
 
 ## Open
 
-None. Every product question raised so far is settled in the tables above.
+| O-28 | Poll geography: groups and channels only, or DMs too? Recommendation: groups and channels; a two-person DM poll is a message anyway. | next |
+| O-29 | Passing rule: >50% of votes cast, quorum of 3, 24 h default duration, ties fail, the proposer may vote. Confirm or adjust. | next |
+| O-30 | Do voters spend tokens, or only the proposer? Recommendation: only the proposer. | next |
+| O-31 | Midnight grant: reset the balance to 50 (unspent tokens vanish) or add 50 capped at 50? The request reads as a reset. | next |
+| O-32 | Who may create a poll now that it costs tokens: any member with the balance, or owners/admins only? Recommendation: any member. | next |
+| O-33 | Pin rights: any member (as written) or owner/admin only, and is 5 pins per conversation the right cap? | next |
+| O-34 | Flair rules: charset and length (≤24 proposed), who may clear another user’s flair outside a vote, and whether a stripped flair can be re-set immediately. | next |
+| O-35 | Failed action execution: notify the proposer and log (proposed), with no automatic undo; a later action can revert. Confirm. | next |
+| O-36 | Ledger visibility: public balance only, or the full spend history on the profile? Recommendation: balance public, ledger to the owner and admins. | next |
+| O-37 | Transfers between users are out of scope for v1. Confirm. | next |
 
 ## Implementation choices (no product consequence)
 
