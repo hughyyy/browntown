@@ -10,6 +10,13 @@ Versions follow semver once something is deployed.
 - 2026-12-14 — Deployed to `browntown.timetobrown.men` (proxied DNS, Origin CA certificate,
   Traefik route), voice transcription verified on the host (11 s note in ~4.5 s), nightly
   backup pull and a five-minute health probe on user timers.
+- 2026-12-15 — All eleven requested features implemented and deployed across five waves:
+  profile-first onboarding and handle changes with a 72-hour reservation (FR-42/43), notes
+  to self (FR-44), consecutive voice-note autoplay (FR-45), read-aloud TTS with the xAI
+  entitlement gate (FR-46/47), typing and recording activity (FR-48), agent identity,
+  console and mention-triggered runtime with tools and a daily budget (FR-49/50/51), and
+  the admin console with users, invites, audit, export, logs, providers and functions
+  (FR-52). 219 tests, deployed as `2867b66`; push.sh is non-destructive by default.
 - 2026-12-14 — Clarifications: agent context 20 + 50 page + in-conversation keyword search,
   $5/day spend attributed to the invoking user, per-agent visibility gates, browser-TTS
   first with per-user xAI entitlement, 72-hour handle reservation, and an admin export,
