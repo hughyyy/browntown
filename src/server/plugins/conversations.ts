@@ -16,6 +16,7 @@
  *   GET    /search?q=
  *   GET    /admin/conversations            PATCH /admin/conversations/:id/owner
  *   GET, POST /admin/agents                PATCH/DELETE /admin/agents/:id
+ *   GET    /admin/agent-runs
  *
  * Every route is authenticated by the `bt_session` cookie before the handler
  * runs, and every handler passes the caller's id into a service that re-checks
@@ -25,6 +26,9 @@
 import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import { z } from "zod";
 import type { ProviderName } from "../../shared/types.js";
+import { createOpenAiProvider } from "../agents/provider.js";
+import { listAgentRuns } from "../agents/queue.js";
+import { createAgentRunner } from "../agents/runner.js";
 import { createAgentService } from "../agents/service.js";
 import { caller, originGuard, requireAdmin, requireUser } from "../auth/guard.js";
 import {
@@ -40,6 +44,7 @@ import {
 } from "../messages/service.js";
 import { deleteAvatarFiles } from "../users/avatar.js";
 import { presenceOf } from "../users/service.js";
+import { createProviderService } from "../providers/service.js";
 import { createSearchService } from "../search/service.js";
 
 /** Route params are ids; anything else is indistinguishable from absent. */
@@ -148,6 +153,10 @@ const createAgentBody = z.strictObject({
   isPublic: z.boolean().optional(),
 });
 
+const agentRunsQuery = z.strictObject({
+  limit: z.coerce.number().int().min(1).max(200).optional(),
+});
+
 const updateAgentBody = z
   .strictObject({
     displayName: z.string().min(1).max(32).optional(),
@@ -191,6 +200,29 @@ const conversationsPlugin: FastifyPluginAsync = async (app) => {
   });
   const messages = createMessageService({ db: app.db, hub: app.hub, conversations });
   const search = createSearchService({ db: app.db, conversations });
+
+  // The runtime: one in-process loop, one run at a time (`FR-50`). Tests build
+  // the app with NODE_ENV=test and drive a runner with a fake provider instead.
+  const providers = createProviderService(app.db, { tokenKey: app.config.tokenEncKey });
+  const readToken = (provider: ProviderName): string | null => providers.readToken(provider);
+  const agentRunner = createAgentRunner({
+    db: app.db,
+    messages,
+    search,
+    provider: createOpenAiProvider({ readToken, fetch: globalThis.fetch }),
+    readToken,
+    fetch: globalThis.fetch,
+    budgetMicros: app.config.agentDailyBudgetMicros,
+    logger: app.log,
+  });
+  if (app.config.nodeEnv !== "test") {
+    app.addHook("onReady", async () => {
+      agentRunner.start();
+    });
+  }
+  app.addHook("onClose", async () => {
+    agentRunner.stop();
+  });
 
   app.get("/conversations", async (request) => {
     const { id: userId } = caller(request);
@@ -439,6 +471,11 @@ const conversationsPlugin: FastifyPluginAsync = async (app) => {
       return reply.code(204).send();
     },
   );
+
+  app.get("/admin/agent-runs", { preHandler: requireAdmin }, async (request) => {
+    const query = agentRunsQuery.parse(request.query);
+    return { runs: listAgentRuns(app.db, query.limit ?? 50) };
+  });
 
   app.get("/admin/conversations", { preHandler: requireAdmin }, async (request) => {
     const { id: adminId } = caller(request);
