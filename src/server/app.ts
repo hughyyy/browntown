@@ -20,11 +20,13 @@ import rateLimit from "@fastify/rate-limit";
 import fastifyStatic from "@fastify/static";
 import websocket from "@fastify/websocket";
 import Fastify, { type FastifyInstance } from "fastify";
+import pino from "pino";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ZodError } from "zod";
 import type { Access } from "./access.js";
+import { logBufferStream } from "./admin/log-buffer.js";
 import type { AppConfig } from "./config.js";
 import type { Db } from "./db.js";
 import { errorBody, toApiError } from "./errors.js";
@@ -51,8 +53,13 @@ export interface AppDeps {
 }
 
 export async function buildApp(config: AppConfig, deps: AppDeps): Promise<FastifyInstance> {
+  // Every log line also lands in the admin console's in-memory tail, redacted
+  // there before storage (`D-49`, `D-50`).
   const app = Fastify({
-    logger: { level: config.logLevel },
+    logger: {
+      level: config.logLevel,
+      stream: pino.multistream([{ stream: process.stdout }, { stream: logBufferStream }]),
+    },
     trustProxy: true,
   });
 
