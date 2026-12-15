@@ -46,6 +46,7 @@ async function handleSignOut(): Promise<void> {
         </p>
       </div>
       <div class="settings__actions">
+        <RouterLink v-if="me?.user.isAdmin" class="button button--quiet" to="/admin">Admin</RouterLink>
         <RouterLink class="button button--quiet" to="/">Back to chat</RouterLink>
         <button
           v-if="signedIn"

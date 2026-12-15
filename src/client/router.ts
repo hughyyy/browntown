@@ -1,5 +1,9 @@
 import { createRouter, createWebHistory } from "vue-router";
 import { onUnauthorized } from "./api";
+import AdminForbiddenPage from "./admin/AdminForbiddenPage.vue";
+import AdminFunctionsPage from "./admin/AdminFunctionsPage.vue";
+import AdminLayout from "./admin/AdminLayout.vue";
+import AdminProvidersPage from "./admin/AdminProvidersPage.vue";
 import ChatPage from "./pages/ChatPage.vue";
 import InvitePage from "./pages/InvitePage.vue";
 import LoginPage from "./pages/LoginPage.vue";
@@ -12,6 +16,8 @@ declare module "vue-router" {
   interface RouteMeta {
     /** Needs a signed-in user; `/settings` works signed out (appearance only). */
     requiresAuth?: boolean;
+    /** Admin console routes (`FR-52a`); the guard sends others to the 403 page. */
+    requiresAdmin?: boolean;
   }
 }
 
@@ -31,6 +37,17 @@ export const router = createRouter({
     { path: "/invite/:code", name: "invite", component: InvitePage },
     { path: "/profile", name: "profile", component: ProfilePage, meta: { requiresAuth: true } },
     { path: "/settings", name: "settings", component: SettingsPage },
+    { path: "/admin/forbidden", name: "admin-forbidden", component: AdminForbiddenPage, meta: { requiresAuth: true } },
+    {
+      path: "/admin",
+      component: AdminLayout,
+      meta: { requiresAuth: true, requiresAdmin: true },
+      children: [
+        { path: "", redirect: { name: "admin-providers" } },
+        { path: "providers", name: "admin-providers", component: AdminProvidersPage },
+        { path: "functions", name: "admin-functions", component: AdminFunctionsPage },
+      ],
+    },
     // Public: the new device opens this before it has a session (`FR-41`).
     { path: "/pair/:code", name: "pair", component: PairPage },
     { path: "/:pathMatch(.*)*", name: "not-found", redirect: "/" },
@@ -51,6 +68,9 @@ router.beforeEach(async (to) => {
   // list. `POST /api/me/onboarded` clears the flag before this guard lets it go.
   if (session.signedIn.value && session.needsProfile.value && to.name !== "profile") {
     return { name: "profile" };
+  }
+  if (to.meta.requiresAdmin === true && session.me.value?.user.isAdmin !== true) {
+    return { name: "admin-forbidden" };
   }
   if (to.name === "login" && session.signedIn.value) return { path: "/" };
   return true;
