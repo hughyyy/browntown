@@ -38,14 +38,20 @@ export interface EnqueueAgentRunsInput {
   at: number;
 }
 
-/** Inserts one pending run per eligible agent; returns how many were new. */
-export function enqueueAgentRuns(db: Db, input: EnqueueAgentRunsInput): number {
+/** One run that became visible with the message; ids for the event log. */
+export interface EnqueuedRun {
+  runId: number;
+  agentId: number;
+}
+
+/** Inserts one pending run per eligible agent; returns the new rows. */
+export function enqueueAgentRuns(db: Db, input: EnqueueAgentRunsInput): EnqueuedRun[] {
   const author = db.get<{ kind: string }>(`SELECT kind FROM users WHERE id = ?`, input.authorId);
   // An agent's own message never triggers another run (`D-42`: no chains).
-  if (author?.kind === "agent") return 0;
+  if (author?.kind === "agent") return [];
 
   const mentioned = [...new Set(input.mentionedUserIds)];
-  if (mentioned.length === 0) return 0;
+  if (mentioned.length === 0) return [];
   const ph = mentioned.map(() => "?").join(",");
   const eligible = db.all<{ id: number }>(
     `SELECT u.id
@@ -61,9 +67,9 @@ export function enqueueAgentRuns(db: Db, input: EnqueueAgentRunsInput): number {
     ...mentioned,
   );
 
-  let inserted = 0;
+  const runs: EnqueuedRun[] = [];
   for (const row of eligible) {
-    inserted += db.run(
+    const inserted = db.run(
       `INSERT OR IGNORE INTO agent_runs
          (agent_user_id, conversation_id, trigger_message_id, invoked_by, status, started_at)
        VALUES (?, ?, ?, ?, 'pending', ?)`,
@@ -72,9 +78,12 @@ export function enqueueAgentRuns(db: Db, input: EnqueueAgentRunsInput): number {
       input.messageId,
       input.authorId,
       input.at,
-    ).changes;
+    );
+    if (inserted.changes === 1) {
+      runs.push({ runId: Number(inserted.lastInsertRowid), agentId: row.id });
+    }
   }
-  return inserted;
+  return runs;
 }
 
 export interface AdminAgentRunView {

@@ -23,6 +23,7 @@ import type {
 } from "../../shared/types.js";
 import type { Db, SqlValue } from "../db.js";
 import { AppError } from "../errors.js";
+import { emitEvent, type EventLogger } from "../observability/events.js";
 import type { Hub } from "../realtime/hub.js";
 
 /**
@@ -216,6 +217,8 @@ export interface ConversationServiceOptions {
   /** Live presence for peers; defaults to the hub's socket count (`away` lost). */
   presenceOf?: (userId: number) => "online" | "away" | "offline";
   now?: () => number;
+  /** Structured events (`observability/events.ts`); absent means silent. */
+  logger?: EventLogger;
 }
 
 interface SummaryRow {
@@ -313,6 +316,7 @@ function conversationRow(row: ContextRow): ConversationRow {
 export function createConversationService(options: ConversationServiceOptions): ConversationService {
   const { db, hub } = options;
   const clock = options.now ?? Date.now;
+  const logger = options.logger;
   const presenceOf =
     options.presenceOf ?? ((userId: number) => (hub.isOnline(userId) ? "online" : "offline"));
 
@@ -732,6 +736,12 @@ export function createConversationService(options: ConversationServiceOptions): 
       }
       return id;
     });
+    emitEvent(logger, "conversation.created", {
+      conversationId,
+      kind: "group",
+      createdBy: creatorId,
+      members: members.length + 1,
+    });
     return getForUser(creatorId, conversationId);
   }
 
@@ -753,14 +763,14 @@ export function createConversationService(options: ConversationServiceOptions): 
     assertActiveUser(b, "Unknown member");
     const dmKey = `${Math.min(a, b)}:${Math.max(a, b)}`;
 
-    const conversationId = db.transaction(() => {
+    const result = db.transaction(() => {
       const existing = db.get<{ id: number }>(
         `SELECT id FROM conversations WHERE dm_key = ?`,
         dmKey,
       );
       if (existing !== undefined) {
         ensureDmMembers(existing.id, a, b, clock());
-        return existing.id;
+        return { id: existing.id, created: false };
       }
       try {
         const inserted = db.run(
@@ -773,7 +783,7 @@ export function createConversationService(options: ConversationServiceOptions): 
         );
         const id = Number(inserted.lastInsertRowid);
         ensureDmMembers(id, a, b, clock());
-        return id;
+        return { id, created: true };
       } catch (error) {
         // Another writer won the unique constraint: adopt its row. This is the
         // only place a constraint error is expected, and SQLite leaves the
@@ -785,10 +795,17 @@ export function createConversationService(options: ConversationServiceOptions): 
         );
         if (raced === undefined) throw error;
         ensureDmMembers(raced.id, a, b, clock());
-        return raced.id;
+        return { id: raced.id, created: false };
       }
     });
-    return getForUser(a, conversationId);
+    if (result.created) {
+      emitEvent(logger, "conversation.created", {
+        conversationId: result.id,
+        kind: "dm",
+        createdBy: a,
+      });
+    }
+    return getForUser(a, result.id);
   }
 
   function createChannel(adminId: UserId, input: CreateChannelInput): ConversationSummaryView {
@@ -814,6 +831,12 @@ export function createConversationService(options: ConversationServiceOptions): 
         createdAt,
       );
       return id;
+    });
+    emitEvent(logger, "conversation.created", {
+      conversationId,
+      kind: "channel",
+      createdBy: adminId,
+      postPolicy: input.postPolicy,
     });
     return getForUser(adminId, conversationId);
   }
@@ -926,6 +949,20 @@ export function createConversationService(options: ConversationServiceOptions): 
     // `D-34`: removal takes effect immediately; the hub closes every socket the
     // removed user holds so no subscription survives the next frame.
     for (const userId of remove) hub.dropUser(userId);
+    for (const userId of add) {
+      emitEvent(logger, "conversation.member_added", {
+        conversationId,
+        userId,
+        by: actorId,
+      });
+    }
+    for (const userId of remove) {
+      emitEvent(logger, "conversation.member_removed", {
+        conversationId,
+        userId,
+        by: actorId,
+      });
+    }
 
     return getForUser(actorId, conversationId);
   }
@@ -971,6 +1008,8 @@ export function createConversationService(options: ConversationServiceOptions): 
         db.run(`DELETE FROM conversations WHERE id = ?`, conversationId);
         await cleanup?.onConversationDeleted?.(storageKeys);
         hub.dropUser(userId);
+        emitEvent(logger, "conversation.deleted_empty", { conversationId, kind, lastMember: userId });
+        emitEvent(logger, "conversation.left", { conversationId, kind, userId, deleted: true });
         return { kind, deleted: true };
       }
     }
@@ -983,6 +1022,7 @@ export function createConversationService(options: ConversationServiceOptions): 
     // Channels stay readable to every user (`D-03`), so leaving only resets the
     // member's unread cursor; dropping the socket would be wrong there.
     if (kind === "group") hub.dropUser(userId);
+    emitEvent(logger, "conversation.left", { conversationId, kind, userId, deleted: false });
     return { kind, deleted: false };
   }
 
@@ -1121,6 +1161,12 @@ export function createConversationService(options: ConversationServiceOptions): 
         conversationId,
         userId,
       );
+    });
+    emitEvent(logger, "conversation.owner_transferred", {
+      conversationId,
+      kind: conversation.kind,
+      userId,
+      by: adminId,
     });
     return getAdminConversation(adminId, conversationId);
   }

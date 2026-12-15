@@ -90,7 +90,7 @@ const ttsPlugin: FastifyPluginAsync = async (app) => {
     db: app.db,
     tokenKey: app.config.tokenEncKey,
   });
-  const tts = createTtsService({ db: app.db, conversations, provider });
+  const tts = createTtsService({ db: app.db, conversations, provider, logger: app.log });
 
   /** The `{user, mediaPreferences}` answer both preference routes send. */
   function preferencesView(userId: number) {

@@ -109,6 +109,8 @@ export interface AcceptedInvite {
   token: string;
   /** Sessions revoked because this invite set the account's password (`FR-39`). */
   revokedSessionIds: number[];
+  /** True when the invite named an account; false when it created one. */
+  targeted: boolean;
 }
 
 /**
@@ -154,7 +156,12 @@ export async function acceptInvite(
     });
     const account = users.getAccount(target.id);
     if (account === undefined) throw invalidInvite();
-    return { account, token: redeemed.token, revokedSessionIds: redeemed.revokedSessionIds };
+    return {
+      account,
+      token: redeemed.token,
+      revokedSessionIds: redeemed.revokedSessionIds,
+      targeted: true,
+    };
   }
 
   const handle = normalizeHandle(input.handle ?? "");
@@ -171,5 +178,5 @@ export async function acceptInvite(
   });
   // The session write also stamps `last_seen_at`; report the fresh row.
   const account = users.getAccount(created.account.id) ?? created.account;
-  return { account, token: created.token, revokedSessionIds: [] };
+  return { account, token: created.token, revokedSessionIds: [], targeted: false };
 }

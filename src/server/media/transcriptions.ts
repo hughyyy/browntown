@@ -9,6 +9,7 @@
 import type { FastifyInstance } from "fastify";
 import { caller } from "../auth/guard.js";
 import { AppError } from "../errors.js";
+import { emitEvent } from "../observability/events.js";
 
 /** What a successful retry answers. */
 export interface TranscriptionRetryResult {
@@ -86,6 +87,11 @@ export function registerTranscriptionRoutes(app: FastifyInstance): void {
         status: "pending",
         attempts: 0,
       };
+      emitEvent(app.log, "transcription.retry", {
+        attachmentId,
+        userId: viewer.id,
+        conversationId: row.conversation_id,
+      });
       return result;
     },
   );

@@ -6,6 +6,7 @@
  * unreadable config names the reason instead of showing a blank grid.
  */
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { reportClientEvent } from "../client-events";
 import { announce } from "../ui/status";
 import { uploadGifUrl, UploadFailure } from "./media";
 import GifTile from "./GifTile.vue";
@@ -92,6 +93,10 @@ async function search(term: string, cursor?: string): Promise<void> {
     attribution.value = answer.attribution;
   } catch (cause) {
     if (sequence !== requestSeq) return;
+    reportClientEvent(
+      "gif.search_failed",
+      cause instanceof GifSearchError ? cause.reason : "unknown",
+    );
     error.value =
       cause instanceof GifSearchError
         ? cause.message

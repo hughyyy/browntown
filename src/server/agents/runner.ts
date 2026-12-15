@@ -20,6 +20,7 @@ import type { SearchService } from "../search/service.js";
 import type { ChatMessage, ChatProvider, FetchLike } from "./provider.js";
 import type { AgentRunRow } from "./queue.js";
 import { executeTool, toolSchemasFor, type ToolContext } from "./tools.js";
+import { emitEvent, type EventLogger } from "../observability/events.js";
 
 const DAY_MS = 86_400_000;
 const DEFAULT_CONTEXT_LIMIT = 20;
@@ -27,10 +28,6 @@ const DEFAULT_TIMEOUT_MS = 60_000;
 const DEFAULT_MAX_OUTPUT_TOKENS = 800;
 const DEFAULT_BUDGET_MICROS = 5_000_000;
 const DEFAULT_POLL_MS = 1000;
-
-export interface RunLogger {
-  warn(obj: unknown, message?: string): void;
-}
 
 export interface AgentRunnerOptions {
   db: Db;
@@ -42,7 +39,7 @@ export interface AgentRunnerOptions {
   budgetMicros?: number;
   pollMs?: number;
   now?: () => number;
-  logger?: RunLogger;
+  logger?: EventLogger;
 }
 
 export interface AgentRunner {
@@ -354,15 +351,47 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
       !isMember(run.conversation_id, agent.id)
     ) {
       fail(run.id, "agent_unavailable");
-      options.logger?.warn({ runId: run.id, agentId: run.agent_user_id }, "agent run skipped");
+      emitEvent(
+        options.logger,
+        "agent.run_failed",
+        {
+          runId: run.id,
+          agentId: run.agent_user_id,
+          conversationId: run.conversation_id,
+          error: "agent_unavailable",
+        },
+        "warn",
+      );
       return;
     }
 
-    if (spentToday(clock()) >= budgetMicros) {
+    emitEvent(options.logger, "agent.run_started", {
+      runId: run.id,
+      agentId: agent.id,
+      conversationId: run.conversation_id,
+      provider: agent.provider,
+      model: agent.model,
+    });
+
+    const spent = spentToday(clock());
+    if (spent >= budgetMicros) {
       fail(run.id, "budget_exhausted");
-      options.logger?.warn(
-        { runId: run.id, agentId: agent.id, budgetMicros },
-        "agent daily budget exhausted",
+      emitEvent(
+        options.logger,
+        "budget.exhausted",
+        { runId: run.id, agentId: agent.id, spentMicros: spent, budgetMicros },
+        "warn",
+      );
+      emitEvent(
+        options.logger,
+        "agent.run_failed",
+        {
+          runId: run.id,
+          agentId: agent.id,
+          conversationId: run.conversation_id,
+          error: "budget_exhausted",
+        },
+        "warn",
       );
       return;
     }
@@ -372,15 +401,46 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
       const content = generated.content?.trim() ?? "";
       if (content === "") {
         fail(run.id, "empty_reply");
+        emitEvent(
+          options.logger,
+          "agent.run_failed",
+          {
+            runId: run.id,
+            agentId: agent.id,
+            conversationId: run.conversation_id,
+            error: "empty_reply",
+          },
+          "warn",
+        );
         return;
       }
       // Exactly one message per run, authored by the agent. The send path sees
       // an agent author and enqueues nothing further.
       messages.send(agent.id, run.conversation_id, { body: content });
       finish(run.id, generated);
+      emitEvent(options.logger, "agent.run_done", {
+        runId: run.id,
+        agentId: agent.id,
+        conversationId: run.conversation_id,
+        inputTokens: generated.inputTokens,
+        outputTokens: generated.outputTokens,
+        costMicros: generated.costMicros,
+        toolCalls: generated.toolCalls,
+      });
     } catch (error) {
-      fail(run.id, failureMessage(error));
-      options.logger?.warn({ runId: run.id, error: failureMessage(error) }, "agent run failed");
+      const message = failureMessage(error);
+      fail(run.id, message);
+      emitEvent(
+        options.logger,
+        "agent.run_failed",
+        {
+          runId: run.id,
+          agentId: agent.id,
+          conversationId: run.conversation_id,
+          error: message,
+        },
+        "warn",
+      );
     }
   }
 

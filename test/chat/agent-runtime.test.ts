@@ -62,7 +62,7 @@ function runtime(
   const conversations = createConversationService({ db: h.db, hub: h.hub });
   const messages = createMessageService({ db: h.db, hub: h.hub, conversations });
   const search = createSearchService({ db: h.db, conversations });
-  const warnings: unknown[] = [];
+  const warnings: Record<string, unknown>[] = [];
   const runner = createAgentRunner({
     db: h.db,
     messages,
@@ -280,7 +280,10 @@ test("the daily budget refuses a run, posts nothing and logs", async (t) => {
   assert.equal(run?.error, "budget_exhausted");
   assert.equal(fake.calls.length, 0);
   assert.equal(agentReplies(h, group.id, agent.id).length, 0);
-  assert.equal(warnings.length, 1);
+  assert.deepEqual(
+    warnings.map((entry) => entry.event),
+    ["agent.run_started", "budget.exhausted", "agent.run_failed"],
+  );
 });
 
 test("a timeout marks the run failed and posts nothing", async (t) => {

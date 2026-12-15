@@ -25,6 +25,7 @@ import type { FastifyInstance, FastifyReply } from "fastify";
 import type { AttachmentKind } from "../../shared/types.js";
 import { caller } from "../auth/guard.js";
 import { AppError } from "../errors.js";
+import { emitEvent } from "../observability/events.js";
 import { findServableAttachment } from "./attachments.js";
 
 /** The cache header every media response carries (`docs/02` §7.2). */
@@ -111,7 +112,16 @@ export function registerServeRoutes(app: FastifyInstance): void {
     async (request, reply) => {
       const viewer = caller(request);
       const rawId = request.params.id;
-      if (!/^\d{1,15}$/.test(rawId)) throw notFound();
+      const refuse = (reason: string, attachmentId: number | null = null): never => {
+        emitEvent(
+          app.log,
+          "media.served_not_found",
+          { userId: viewer.id, reason, attachmentId },
+          "warn",
+        );
+        throw notFound();
+      };
+      if (!/^\d{1,15}$/.test(rawId)) return refuse("malformed_id");
 
       // `?size=thumb` selects the small variant; nothing else is a size.
       const size = request.query.size;
@@ -121,11 +131,15 @@ export function registerServeRoutes(app: FastifyInstance): void {
       const wantsThumb = size === "thumb";
 
       const attachment = findServableAttachment(app.db, Number(rawId));
-      if (attachment === undefined || attachment.messageDeletedAt !== null) throw notFound();
-      if (!app.access.isMember(attachment.conversationId, viewer.id)) throw notFound();
+      if (attachment === undefined || attachment.messageDeletedAt !== null) {
+        return refuse("not_found", Number(rawId));
+      }
+      if (!app.access.isMember(attachment.conversationId, viewer.id)) {
+        return refuse("not_member", attachment.id);
+      }
 
       // Only images and GIFs have a thumbnail; a voice note never does.
-      if (wantsThumb && attachment.kind === "voice") throw notFound();
+      if (wantsThumb && attachment.kind === "voice") return refuse("no_thumbnail", attachment.id);
       const storageKey = wantsThumb
         ? app.media.thumbKeyOf(attachment.storageKey)
         : attachment.storageKey;
@@ -136,7 +150,7 @@ export function registerServeRoutes(app: FastifyInstance): void {
           // The row exists but the original is gone: a storage fault, not a client one.
           request.log.error({ attachmentId: attachment.id }, "attachment file missing");
         }
-        throw notFound();
+        return refuse(wantsThumb ? "thumbnail_file_missing" : "file_missing", attachment.id);
       }
 
       const total = object.size;

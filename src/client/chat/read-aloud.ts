@@ -6,6 +6,7 @@
  */
 import { readonly, ref } from "vue";
 import { ApiError, isAbortError, request } from "../api";
+import { reportClientEvent } from "../client-events";
 import { useSession } from "../session";
 import { resumeAudio } from "./media";
 import { pauseAllPlayback } from "./playback-registry";
@@ -399,6 +400,7 @@ export async function startReadAloud(messageId: number, text: string): Promise<v
     );
   } catch (cause) {
     if (gen !== generation || isAbortError(cause)) return;
+    reportClientEvent("tts.failed", cause instanceof ApiError ? cause.code : "unknown");
     status.value = "error";
     error.value = errorText(cause);
   }
@@ -418,6 +420,7 @@ export async function previewTtsVoice(voice: string | null, text = TTS_PREVIEW_T
     await speak(details, text, voice ?? details.defaultVoice, gen, null);
   } catch (cause) {
     if (gen !== generation || isAbortError(cause)) return;
+    reportClientEvent("tts.failed", cause instanceof ApiError ? cause.code : "unknown");
     const message = errorText(cause);
     status.value = "error";
     error.value = message;

@@ -19,10 +19,11 @@ import type {
   Reaction,
   TranscriptionStatus,
 } from "../../shared/types.js";
-import { enqueueAgentRuns } from "../agents/queue.js";
+import { enqueueAgentRuns, type EnqueuedRun } from "../agents/queue.js";
 import type { ConversationService } from "../conversations/service.js";
 import type { Db, SqlValue } from "../db.js";
 import { AppError } from "../errors.js";
+import { emitEvent, type EventLogger } from "../observability/events.js";
 import type { Hub } from "../realtime/hub.js";
 
 /** FR-15: text up to 8,000 characters (counted by code point). */
@@ -97,6 +98,8 @@ export interface MessageServiceOptions {
   hub: Hub;
   conversations: ConversationService;
   now?: () => number;
+  /** Structured events (`observability/events.ts`); absent means silent. */
+  logger?: EventLogger;
 }
 
 interface MessageDbRow {
@@ -193,6 +196,7 @@ function validateReactionEmoji(emoji: string): void {
 export function createMessageService(options: MessageServiceOptions): MessageService {
   const { db, hub, conversations } = options;
   const clock = options.now ?? Date.now;
+  const logger = options.logger;
 
   function readMessageRow(messageId: number): MessageDbRow {
     const row = db.get<MessageDbRow>(
@@ -434,6 +438,7 @@ export function createMessageService(options: MessageServiceOptions): MessageSer
     }
 
     const createdAt = clock();
+    let queuedRuns: EnqueuedRun[] = [];
     const messageId = db.transaction(() => {
       // The cursor for a mentioned channel newcomer: everything up to just
       // before this message is history, this message is the unread one.
@@ -489,13 +494,30 @@ export function createMessageService(options: MessageServiceOptions): MessageSer
           authorId,
           mentionedUserIds: candidates,
           at: createdAt,
-        });
+        }).forEach((run) => queuedRuns.push(run));
       }
       return id;
     });
 
     const message = loadMessages([readMessageRow(messageId)])[0];
     hub.broadcast(conversationId, { t: "message.new", conversationId, message });
+    emitEvent(logger, "message.sent", {
+      messageId,
+      conversationId,
+      conversationKind: conversation.kind,
+      authorId,
+      chars: Array.from(body).length,
+      attachmentKinds: message.attachments.map((attachment) => attachment.kind).join(","),
+      mentions: message.mentionSpans.length,
+    });
+    for (const run of queuedRuns) {
+      emitEvent(logger, "agent.run_queued", {
+        runId: run.runId,
+        agentId: run.agentId,
+        conversationId,
+        messageId,
+      });
+    }
     return message;
   }
 
@@ -539,6 +561,12 @@ export function createMessageService(options: MessageServiceOptions): MessageSer
       conversationId: row.conversation_id,
       message,
     });
+    emitEvent(logger, "message.edited", {
+      messageId,
+      conversationId: row.conversation_id,
+      authorId,
+      chars: Array.from(body).length,
+    });
     return message;
   }
 
@@ -570,6 +598,12 @@ export function createMessageService(options: MessageServiceOptions): MessageSer
       t: "message.deleted",
       conversationId: row.conversation_id,
       messageId,
+    });
+    emitEvent(logger, "message.deleted", {
+      messageId,
+      conversationId: row.conversation_id,
+      actorId,
+      byAdmin: row.author_id !== actorId && context.isAdmin,
     });
     return { conversationId: row.conversation_id, messageId };
   }

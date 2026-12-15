@@ -23,6 +23,7 @@ import type { RawData, WebSocket } from "ws";
 import { parseClientFrame, type ServerFrame } from "../../shared/protocol.js";
 import { readSessionToken, SESSION_COOKIE } from "../auth/cookie.js";
 import { errorBody } from "../errors.js";
+import { emitEvent } from "../observability/events.js";
 import { resolveSession } from "../sessions/service.js";
 import {
   SESSION_REVOKED_CLOSE_CODE,
@@ -46,6 +47,24 @@ const PONG_TIMEOUT_MS = 60_000;
 
 /** `WebSocket.OPEN`, without a runtime import of the transitive `ws` package. */
 const WS_OPEN = 1;
+
+/** Stable reason codes for `ws.disconnected`; unlisted codes stay numeric. */
+function closeReason(code: number): string {
+  switch (code) {
+    case 1000:
+      return "normal";
+    case 1001:
+      return "going_away";
+    case 1006:
+      return "abnormal";
+    case 4001:
+      return "session_revoked";
+    case 4401:
+      return "unauthorized";
+    default:
+      return `code_${code}`;
+  }
+}
 
 export interface RealtimeHandle {
   /** Clears timers and closes the sockets this registration owns. */
@@ -173,14 +192,23 @@ export function registerRealtime(app: FastifyInstance): RealtimeHandle {
 
       // After `hello`, so the client's first frame is never a presence event.
       presence.connected(identity.userId);
+      emitEvent(app.log, "ws.connected", {
+        userId: identity.userId,
+        sessionId: identity.sessionId,
+      });
 
       let cleaned = false;
-      const cleanup = (): void => {
+      const cleanup = (reason: string): void => {
         if (cleaned) return;
         cleaned = true;
         connections.delete(live);
         app.hub.unregister(adapter);
         presence.disconnected(identity.userId);
+        emitEvent(app.log, "ws.disconnected", {
+          userId: identity.userId,
+          sessionId: identity.sessionId,
+          reason,
+        });
       };
 
       socket.on("pong", () => {
@@ -223,9 +251,10 @@ export function registerRealtime(app: FastifyInstance): RealtimeHandle {
         }
       });
 
-      socket.on("close", cleanup);
+      socket.on("close", (code) => cleanup(closeReason(code)));
       socket.on("error", (error) => {
         app.log.debug({ err: error, userId: identity.userId }, "websocket error");
+        cleanup("error");
       });
     },
   );

@@ -40,7 +40,10 @@ function clientIp(request: FastifyRequest): string | null {
 }
 
 const adminRoutes: FastifyPluginAsync = async (app) => {
-  const admin = createAdminService(app.db, { publicOrigin: app.config.publicOrigin });
+  const admin = createAdminService(app.db, {
+    publicOrigin: app.config.publicOrigin,
+    logger: app.log,
+  });
   const providers = createProviderService(app.db, { tokenKey: app.config.tokenEncKey });
 
   app.get("/admin/users", { preHandler: requireAdmin }, async (request) => {

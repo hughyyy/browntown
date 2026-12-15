@@ -22,6 +22,7 @@ import { appendAudit } from "../admin/audit.js";
 import type { ConversationService } from "../conversations/service.js";
 import type { Db, SqlValue } from "../db.js";
 import { AppError } from "../errors.js";
+import { emitEvent, type EventLogger } from "../observability/events.js";
 import {
   TTS_TEXT_CAP,
   isTtsVoice,
@@ -129,11 +130,14 @@ export interface TtsServiceOptions {
   conversations: ConversationService;
   provider: TtsProvider;
   now?: () => number;
+  /** Structured events (`observability/events.ts`); absent means silent. */
+  logger?: EventLogger;
 }
 
 export function createTtsService(options: TtsServiceOptions): TtsService {
   const { db, conversations, provider } = options;
   const now = options.now ?? Date.now;
+  const logger = options.logger;
 
   function readPreferences(userId: UserId): MediaPreferences {
     const row = db.get<SettingsRow>(
@@ -241,7 +245,29 @@ export function createTtsService(options: TtsServiceOptions): TtsService {
         );
       }
 
-      const audio = await provider.synthesize({ text, voice });
+      const audio = await (async (): Promise<Buffer> => {
+        emitEvent(logger, "tts.request", {
+          userId: actor.id,
+          chars: Array.from(text).length,
+          provider: resolution.provider,
+          voice,
+        });
+        try {
+          return await provider.synthesize({ text, voice });
+        } catch (error) {
+          emitEvent(
+            logger,
+            "tts.failed",
+            {
+              userId: actor.id,
+              provider: resolution.provider,
+              code: error instanceof AppError ? error.code : "provider_failure",
+            },
+            "warn",
+          );
+          throw error;
+        }
+      })();
       return { audio, voice };
     },
 

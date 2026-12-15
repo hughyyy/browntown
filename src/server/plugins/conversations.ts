@@ -197,8 +197,14 @@ const conversationsPlugin: FastifyPluginAsync = async (app) => {
     db: app.db,
     hub: app.hub,
     presenceOf: (userId) => presenceOf(app, userId),
+    logger: app.log,
   });
-  const messages = createMessageService({ db: app.db, hub: app.hub, conversations });
+  const messages = createMessageService({
+    db: app.db,
+    hub: app.hub,
+    conversations,
+    logger: app.log,
+  });
   const search = createSearchService({ db: app.db, conversations });
 
   // The runtime: one in-process loop, one run at a time (`FR-50`). Tests build

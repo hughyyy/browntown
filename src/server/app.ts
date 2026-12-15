@@ -39,6 +39,8 @@ import gifsPlugin from "./plugins/gifs.js";
 import mediaPlugin from "./plugins/media.js";
 import realtimePlugin from "./plugins/realtime.js";
 import ttsPlugin from "./plugins/tts.js";
+import observabilityPlugin from "./plugins/observability.js";
+import clientEventsPlugin from "./plugins/client-events.js";
 import type { Hub } from "./realtime/hub.js";
 
 /** `dist/client`, resolved the same from `src/server` and `dist/server`. */
@@ -159,6 +161,8 @@ export async function buildApp(config: AppConfig, deps: AppDeps): Promise<Fastif
   await app.register(conversationsPlugin, { prefix: "/api" });
   await app.register(gifsPlugin, { prefix: "/api" });
   await app.register(ttsPlugin, { prefix: "/api" });
+  await app.register(observabilityPlugin);
+  await app.register(clientEventsPlugin, { prefix: "/api" });
   await app.register(mediaPlugin);
   await app.register(realtimePlugin);
 

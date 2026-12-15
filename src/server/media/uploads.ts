@@ -26,6 +26,7 @@ import { MAX_UPLOAD_BYTES } from "../app.js";
 import { AppError } from "../errors.js";
 import { caller } from "../auth/guard.js";
 import { ImageRejectedError, type ImageKind, type StoredImage } from "./storage.js";
+import { emitEvent } from "../observability/events.js";
 import { attachmentUrl, insertDraftAttachment } from "./attachments.js";
 import { downloadGif } from "./gif-url.js";
 import { createTranscoder, TranscodeError, type Transcoder } from "./transcode.js";
@@ -321,22 +322,45 @@ export function registerUploadRoutes(
     { config: { rateLimit: UPLOAD_RATE_LIMIT } },
     async (request, reply) => {
       const viewer = caller(request);
-      const { kind, buffer } = await readMultipart(request);
-      if (buffer.byteLength === 0) {
-        throw new AppError("invalid_upload", "The file is empty", 400);
-      }
-      if (kind === null || !isUploadKind(kind)) {
-        throw new AppError("invalid_kind", "kind must be photo, gif or voice", 400);
-      }
+      let kind: string | null = null;
+      try {
+        const upload = await readMultipart(request);
+        kind = upload.kind;
+        if (upload.buffer.byteLength === 0) {
+          throw new AppError("invalid_upload", "The file is empty", 400);
+        }
+        if (kind === null || !isUploadKind(kind)) {
+          throw new AppError("invalid_kind", "kind must be photo, gif or voice", 400);
+        }
 
-      const detected = await fileTypeFromBuffer(buffer);
-      const attachment =
-        kind === "voice"
-          ? await storeVoice(viewer.id, buffer, detected?.mime)
-          : await storeImage(viewer.id, buffer, kind, detected?.mime);
+        const detected = await fileTypeFromBuffer(upload.buffer);
+        const attachment =
+          kind === "voice"
+            ? await storeVoice(viewer.id, upload.buffer, detected?.mime)
+            : await storeImage(viewer.id, upload.buffer, kind, detected?.mime);
 
-      reply.code(201);
-      return attachment;
+        emitEvent(app.log, "media.upload", {
+          userId: viewer.id,
+          kind: attachment.kind,
+          bytes: attachment.bytes,
+          mime: attachment.mime,
+          durationMs: attachment.durationMs,
+        });
+        reply.code(201);
+        return attachment;
+      } catch (error) {
+        emitEvent(
+          app.log,
+          "media.rejected",
+          {
+            userId: viewer.id,
+            kind: kind ?? "unknown",
+            reason: error instanceof AppError ? error.code : "internal",
+          },
+          "warn",
+        );
+        throw error;
+      }
     },
   );
 
@@ -345,16 +369,37 @@ export function registerUploadRoutes(
     { config: { rateLimit: UPLOAD_RATE_LIMIT } },
     async (request, reply) => {
       const viewer = caller(request);
-      const { url } = gifUrlBody.parse(request.body ?? {});
-      const downloaded = await downloadGif(url);
-      const attachment = await storeImage(
-        viewer.id,
-        downloaded.buffer,
-        "gif",
-        downloaded.mime,
-      );
-      reply.code(201);
-      return attachment;
+      try {
+        const { url } = gifUrlBody.parse(request.body ?? {});
+        const downloaded = await downloadGif(url);
+        const attachment = await storeImage(
+          viewer.id,
+          downloaded.buffer,
+          "gif",
+          downloaded.mime,
+        );
+        emitEvent(app.log, "media.upload", {
+          userId: viewer.id,
+          kind: attachment.kind,
+          bytes: attachment.bytes,
+          mime: attachment.mime,
+          durationMs: attachment.durationMs,
+        });
+        reply.code(201);
+        return attachment;
+      } catch (error) {
+        emitEvent(
+          app.log,
+          "media.rejected",
+          {
+            userId: viewer.id,
+            kind: "gif",
+            reason: error instanceof AppError ? error.code : "internal",
+          },
+          "warn",
+        );
+        throw error;
+      }
     },
   );
 }

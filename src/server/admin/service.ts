@@ -10,9 +10,10 @@
  * be missing from it.
  */
 import type { FunctionSetting, ProviderStatus } from "../../shared/types.js";
-import { inviteUrl, mintInvite } from "../auth/invites.js";
+import { hashInviteCode, inviteUrl, mintInvite } from "../auth/invites.js";
 import type { Db } from "../db.js";
 import { AppError } from "../errors.js";
+import { emitEvent, type EventLogger } from "../observability/events.js";
 import { avatarUrl, escapeLike } from "../users/service.js";
 import { changeHandleAsAdmin } from "../users/handles.js";
 import { appendAudit } from "./audit.js";
@@ -146,9 +147,10 @@ export interface AdminService {
 
 export function createAdminService(
   db: Db,
-  options: { publicOrigin: string; now?: () => number },
+  options: { publicOrigin: string; now?: () => number; logger?: EventLogger },
 ): AdminService {
   const now = options.now ?? Date.now;
+  const logger = options.logger;
 
   function readUser(id: number): AdminUser | undefined {
     const row = db.get<UserRow>(
@@ -266,6 +268,28 @@ export function createAdminService(
         }
       });
 
+      const fields = Object.keys(patch);
+      if (fields.length > 0) {
+        emitEvent(logger, "user.updated", {
+          userId: input.userId,
+          fields: fields.join(","),
+          by: input.actorId,
+        });
+      }
+      if (patch.isAdmin !== undefined && patch.isAdmin !== before.isAdmin) {
+        emitEvent(logger, "user.role_changed", {
+          userId: input.userId,
+          isAdmin: patch.isAdmin,
+          by: input.actorId,
+        });
+      }
+      if (patch.isActive === false && before.isActive) {
+        emitEvent(logger, "user.deactivated", {
+          userId: input.userId,
+          by: input.actorId,
+        });
+      }
+
       return requireUserRow(input.userId);
     },
 
@@ -288,6 +312,13 @@ export function createAdminService(
         detail: JSON.stringify({ expiresAt: invite.expiresAt }),
         ip: input.ip,
         now: at,
+      });
+      emitEvent(logger, "invite.created", {
+        targeted: true,
+        handle: target.handle,
+        inviteId: hashInviteCode(invite.code).slice(0, 12),
+        by: input.actorId,
+        expiresAt: invite.expiresAt,
       });
       return { url: inviteUrl(options.publicOrigin, invite.code), expiresAt: invite.expiresAt };
     },
@@ -342,6 +373,11 @@ export function createAdminService(
           ip: input.ip,
           now: at,
         });
+      });
+      emitEvent(logger, "invite.revoked", {
+        inviteId: input.idPrefix,
+        count: matches.length,
+        by: input.actorId,
       });
     },
 

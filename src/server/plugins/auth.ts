@@ -46,6 +46,7 @@ import {
 } from "../auth/password.js";
 import { AppError } from "../errors.js";
 import { ImageRejectedError, type StoredImage } from "../media/storage.js";
+import { emitEvent } from "../observability/events.js";
 import { appendAudit } from "../admin/audit.js";
 import adminRoutes from "../admin/routes.js";
 import { TokenKeyError } from "../providers/crypto.js";
@@ -179,14 +180,26 @@ const authPlugin: FastifyPluginAsync = async (app) => {
     if (account === undefined || !account.isActive) {
       // Same work, same message: the response must not reveal which handles exist.
       await verifyDecoy(body.password);
+      emitEvent(
+        app.log,
+        "auth.login.failed",
+        { handle, reason: account === undefined ? "unknown_handle" : "inactive_account" },
+        "warn",
+      );
       throw new AppError("invalid_credentials", WRONG_CREDENTIALS, 401);
     }
     if (!(await verifyPassword(account.passwordHash, body.password))) {
+      emitEvent(app.log, "auth.login.failed", { handle, reason: "wrong_password" }, "warn");
       throw new AppError("invalid_credentials", WRONG_CREDENTIALS, 401);
     }
 
-    const { token } = sessions.create(account.id, userAgentOf(request));
+    const { token, session } = sessions.create(account.id, userAgentOf(request));
     setSessionCookie(reply, app.config, token);
+    emitEvent(app.log, "auth.login.success", {
+      handle: account.handle,
+      userId: account.id,
+      sessionId: session.id,
+    });
     // Creating the session also stamps `last_seen_at`; report the fresh row.
     const current = users.getAccount(account.id) ?? account;
     return { user: users.toProfile(current, presenceOf(app, current.id)) };
@@ -196,6 +209,7 @@ const authPlugin: FastifyPluginAsync = async (app) => {
     const current = caller(request);
     sessions.revoke(current.sessionId, current.id);
     endSession(app.hub, current.id, current.sessionId);
+    emitEvent(app.log, "auth.logout", { userId: current.id, sessionId: current.sessionId });
     clearSessionCookie(reply, app.config);
     return reply.code(204).send();
   });
@@ -216,9 +230,24 @@ const authPlugin: FastifyPluginAsync = async (app) => {
         password: body.password,
         userAgent: userAgentOf(request),
       });
+      emitEvent(app.log, "invite.redeemed", {
+        inviteId: hashInviteCode(code).slice(0, 12),
+        targeted: accepted.targeted,
+        userId: accepted.account.id,
+      });
+      emitEvent(app.log, "auth.register", {
+        userId: accepted.account.id,
+        handle: accepted.account.handle,
+        targeted: accepted.targeted,
+      });
       // A targeted invite changed that account's password, so its other
       // devices were signed out in the same transaction; drop their sockets too.
       for (const sessionId of accepted.revokedSessionIds) {
+        emitEvent(app.log, "session.revoked", {
+          userId: accepted.account.id,
+          sessionId,
+          reason: "invite_redeemed",
+        });
         endSession(app.hub, accepted.account.id, sessionId);
       }
       setSessionCookie(reply, app.config, accepted.token);
@@ -231,6 +260,12 @@ const authPlugin: FastifyPluginAsync = async (app) => {
   app.post("/invites", { preHandler: requireAdmin }, async (request, reply) => {
     const current = caller(request);
     const invite = mintInvite(app.db, { createdBy: current.id });
+    emitEvent(app.log, "invite.created", {
+      targeted: false,
+      inviteId: hashInviteCode(invite.code).slice(0, 12),
+      by: current.id,
+      expiresAt: invite.expiresAt,
+    });
     appendAudit(app.db, {
       actorId: current.id,
       action: "invite.create",
@@ -255,6 +290,10 @@ const authPlugin: FastifyPluginAsync = async (app) => {
   app.post("/pairing", { preHandler: requireUser, logLevel: "warn" }, async (request, reply) => {
     const current = caller(request);
     const pairing = createPairingRequest(app.db, { userId: current.id });
+    emitEvent(app.log, "pairing.code_minted", {
+      userId: current.id,
+      expiresAt: pairing.expiresAt,
+    });
     reply.code(201);
     return {
       code: pairing.code,
@@ -270,6 +309,7 @@ const authPlugin: FastifyPluginAsync = async (app) => {
       userAgent: userAgentOf(request),
       ip: request.ip,
     });
+    emitEvent(app.log, "pairing.opened", { ip: request.ip, expiresAt: opened.expiresAt });
     return { deviceSecret: opened.deviceSecret, expiresAt: opened.expiresAt };
   });
 
@@ -290,19 +330,28 @@ const authPlugin: FastifyPluginAsync = async (app) => {
     async (request) => {
       const current = caller(request);
       const { code } = pairingCodeParams.parse(request.params);
-      return decidePairingRequest(app.db, { code, userId: current.id, decision: "approve" });
+      const decided = decidePairingRequest(app.db, {
+        code,
+        userId: current.id,
+        decision: "approve",
+      });
+      emitEvent(app.log, "pairing.approved", { userId: current.id, status: decided.status });
+      return decided;
     },
   );
 
   app.post("/pairing/:code/deny", { preHandler: requireUser, logLevel: "warn" }, async (request) => {
     const current = caller(request);
     const { code } = pairingCodeParams.parse(request.params);
-    return decidePairingRequest(app.db, { code, userId: current.id, decision: "deny" });
+    const decided = decidePairingRequest(app.db, { code, userId: current.id, decision: "deny" });
+    emitEvent(app.log, "pairing.denied", { userId: current.id, status: decided.status });
+    return decided;
   });
 
   app.post("/pairing/:code/claim", { logLevel: "warn" }, async (request, reply) => {
     const { code } = pairingCodeParams.parse(request.params);
     const claimed = claimPairingRequest(app.db, { code, secret: pairingSecretOf(request) });
+    emitEvent(app.log, "pairing.claimed", { userId: claimed.account.id });
     setSessionCookie(reply, app.config, claimed.token);
     return { user: users.toProfile(claimed.account, presenceOf(app, claimed.account.id)) };
   });
@@ -324,6 +373,14 @@ const authPlugin: FastifyPluginAsync = async (app) => {
       themeMode: body.themeMode,
       transcriptMode: body.transcriptMode,
     });
+    const fields = Object.keys(body);
+    if (fields.length > 0) {
+      emitEvent(app.log, "user.updated", {
+        userId: current.id,
+        fields: fields.join(","),
+        by: "self",
+      });
+    }
     return { user: users.toProfile(account, presenceOf(app, account.id)) };
   });
 
@@ -348,6 +405,7 @@ const authPlugin: FastifyPluginAsync = async (app) => {
         },
       });
     }
+    emitEvent(app.log, "user.updated", { userId: current.id, fields: "handle", by: "self" });
     return { user: users.toProfile(result.account, presenceOf(app, result.account.id)) };
   });
 
@@ -362,9 +420,19 @@ const authPlugin: FastifyPluginAsync = async (app) => {
     const passwordHash = await hashPassword(body.newPassword);
     users.setPasswordHash(account.id, passwordHash);
     // `FR-39`: a password change signs every other device out.
-    for (const sessionId of sessions.revokeOthers(account.id, current.sessionId)) {
+    const revoked = sessions.revokeOthers(account.id, current.sessionId);
+    for (const sessionId of revoked) {
+      emitEvent(app.log, "session.revoked", {
+        userId: account.id,
+        sessionId,
+        reason: "password_change",
+      });
       endSession(app.hub, account.id, sessionId);
     }
+    emitEvent(app.log, "auth.password_change", {
+      userId: account.id,
+      revokedSessions: revoked.length,
+    });
     return reply.code(204).send();
   });
 
@@ -464,6 +532,12 @@ const authPlugin: FastifyPluginAsync = async (app) => {
     if (!sessions.revoke(id, current.id)) {
       throw new AppError("not_found", "No such session.", 404);
     }
+    emitEvent(app.log, "session.revoked", {
+      userId: current.id,
+      sessionId: id,
+      reason: "user_revoked",
+      current: id === current.sessionId,
+    });
     endSession(app.hub, current.id, id);
     if (id === current.sessionId) clearSessionCookie(reply, app.config);
     return reply.code(204).send();
@@ -477,6 +551,11 @@ const authPlugin: FastifyPluginAsync = async (app) => {
     const before = users.getAccount(id)?.handle ?? null;
     const account = changeHandleAsAdmin(app.db, { userId: id, handle: body.handle });
     if (before !== null && before !== account.handle) {
+      emitEvent(app.log, "user.updated", {
+        userId: id,
+        fields: "handle",
+        by: caller(request).id,
+      });
       appendAudit(app.db, {
         actorId: caller(request).id,
         action: "user.handle",
@@ -500,6 +579,7 @@ const authPlugin: FastifyPluginAsync = async (app) => {
     const body = providerTokenBody.parse(request.body);
     try {
       const status = providers.setProviderToken(name, body.token);
+      emitEvent(app.log, "provider.token_set", { provider: name, last4: status.last4 });
       appendAudit(app.db, {
         actorId: caller(request).id,
         action: "provider.token.set",
@@ -526,7 +606,9 @@ const authPlugin: FastifyPluginAsync = async (app) => {
     if (!isProviderName(name)) {
       throw new AppError("invalid_provider", `Unknown provider "${raw}".`, 400);
     }
+    const last4 = providers.listProviders().find((entry) => entry.provider === name)?.last4 ?? null;
     const removed = providers.removeProviderToken(name);
+    emitEvent(app.log, "provider.token_removed", { provider: name, last4, removed });
     appendAudit(app.db, {
       actorId: caller(request).id,
       action: "provider.token.delete",
@@ -551,6 +633,12 @@ const authPlugin: FastifyPluginAsync = async (app) => {
       throw new AppError("invalid_provider", `Unknown provider "${body.provider}".`, 400);
     }
     const setting = providers.setFunction(name, { provider, model: body.model, voice: body.voice });
+    emitEvent(app.log, "function.changed", {
+      function: name,
+      provider: setting.provider,
+      model: setting.model,
+      voice: setting.voice,
+    });
     appendAudit(app.db, {
       actorId: caller(request).id,
       action: "function.set",
