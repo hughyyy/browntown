@@ -15,6 +15,7 @@
  *   GET    /channels
  *   GET    /search?q=
  *   GET    /admin/conversations            PATCH /admin/conversations/:id/owner
+ *   GET, POST /admin/agents                PATCH/DELETE /admin/agents/:id
  *
  * Every route is authenticated by the `bt_session` cookie before the handler
  * runs, and every handler passes the caller's id into a service that re-checks
@@ -23,6 +24,8 @@
  */
 import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import { z } from "zod";
+import type { ProviderName } from "../../shared/types.js";
+import { createAgentService } from "../agents/service.js";
 import { caller, originGuard, requireAdmin, requireUser } from "../auth/guard.js";
 import {
   createConversationService,
@@ -119,6 +122,49 @@ const adminOwnerSchema = z.strictObject({
   userId: z.number().int().positive(),
 });
 
+/** Mirrors `ProviderName`; agents can be pointed at any configured provider. */
+const AGENT_PROVIDERS = [
+  "klipy",
+  "xai",
+  "openrouter",
+  "huggingface",
+  "scrappey",
+] as const satisfies readonly ProviderName[];
+
+const AGENT_TOOLS = ["read_conversation", "search_conversation", "web_search"] as const;
+
+const createAgentBody = z.strictObject({
+  handle: z.string().min(1).max(64),
+  displayName: z.string().min(1).max(32).optional(),
+  avatarKey: z.string().min(1).max(200).nullable().optional(),
+  provider: z.enum(AGENT_PROVIDERS),
+  model: z.string().trim().min(1).max(200),
+  systemPrompt: z.string().min(1).max(20_000),
+  contextLimit: z.number().int().min(1).max(200).optional(),
+  tools: z.array(z.enum(AGENT_TOOLS)).max(10).optional(),
+  maxToolCalls: z.number().int().min(0).max(10).optional(),
+  timeoutMs: z.number().int().min(1000).max(300_000).optional(),
+  maxOutputTokens: z.number().int().min(16).max(8192).optional(),
+  isPublic: z.boolean().optional(),
+});
+
+const updateAgentBody = z
+  .strictObject({
+    displayName: z.string().min(1).max(32).optional(),
+    avatarKey: z.string().min(1).max(200).nullable().optional(),
+    provider: z.enum(AGENT_PROVIDERS).optional(),
+    model: z.string().trim().min(1).max(200).optional(),
+    systemPrompt: z.string().min(1).max(20_000).optional(),
+    contextLimit: z.number().int().min(1).max(200).optional(),
+    tools: z.array(z.enum(AGENT_TOOLS)).max(10).optional(),
+    maxToolCalls: z.number().int().min(0).max(10).optional(),
+    timeoutMs: z.number().int().min(1000).max(300_000).optional(),
+    maxOutputTokens: z.number().int().min(16).max(8192).optional(),
+    isPublic: z.boolean().optional(),
+    enabled: z.boolean().optional(),
+  })
+  .refine((value) => Object.keys(value).length > 0, { message: "No change requested" });
+
 const channelQuerySchema = z.strictObject({
   includeArchived: z.enum(["true", "false"]).optional(),
 });
@@ -137,6 +183,7 @@ const conversationsPlugin: FastifyPluginAsync = async (app) => {
   app.addHook("onRequest", originGuard);
   app.addHook("preHandler", requireUser);
 
+  const agents = createAgentService({ db: app.db, hub: app.hub });
   const conversations = createConversationService({
     db: app.db,
     hub: app.hub,
@@ -365,6 +412,34 @@ const conversationsPlugin: FastifyPluginAsync = async (app) => {
   });
 
   // Admin metadata (`D-54`): structure only, never message text.
+  app.post("/admin/agents", { preHandler: requireAdmin }, async (request, reply) => {
+    const body = createAgentBody.parse(request.body);
+    const agent = await agents.create(body);
+    return reply.code(201).send({ agent });
+  });
+
+  app.get("/admin/agents", { preHandler: requireAdmin }, async () => ({
+    agents: agents.list(),
+  }));
+
+  app.patch<{ Params: { id: string }; Body: unknown }>(
+    "/admin/agents/:id",
+    { preHandler: requireAdmin },
+    async (request) => {
+      const body = updateAgentBody.parse(request.body);
+      return { agent: agents.update(routeId(request.params.id), body) };
+    },
+  );
+
+  app.delete<{ Params: { id: string } }>(
+    "/admin/agents/:id",
+    { preHandler: requireAdmin },
+    async (request, reply) => {
+      agents.deactivate(routeId(request.params.id));
+      return reply.code(204).send();
+    },
+  );
+
   app.get("/admin/conversations", { preHandler: requireAdmin }, async (request) => {
     const { id: adminId } = caller(request);
     return { conversations: conversations.listAdminConversations(adminId) };
