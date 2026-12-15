@@ -94,7 +94,8 @@ interface FunctionRow {
 export interface ProviderService {
   listProviders(): ProviderStatus[];
   setProviderToken(provider: ProviderName, token: string): ProviderStatus;
-  removeProviderToken(provider: ProviderName): void;
+  /** True when a row was removed. */
+  removeProviderToken(provider: ProviderName): boolean;
   listFunctions(): FunctionSetting[];
   setFunction(
     name: FunctionName,
@@ -156,8 +157,8 @@ export function createProviderService(
       return { provider, configured: true, updatedAt: at, last4: maskLast4(value) };
     },
 
-    removeProviderToken(provider: ProviderName): void {
-      db.run(`DELETE FROM provider_settings WHERE provider = ?`, provider);
+    removeProviderToken(provider: ProviderName): boolean {
+      return db.run(`DELETE FROM provider_settings WHERE provider = ?`, provider).changes > 0;
     },
 
     listFunctions(): FunctionSetting[] {
