@@ -10,15 +10,7 @@ import { useSession } from "../session";
 
 const { me } = useSession();
 
-const LATER = [
-  "Users",
-  "Invites",
-  "Agents",
-  "Usage",
-  "Export",
-  "Audit",
-  "Logs",
-] as const;
+const LATER = ["Agents", "Usage"] as const;
 </script>
 
 <template>
@@ -41,6 +33,11 @@ const LATER = [
       <nav class="admin__nav" aria-label="Admin sections">
         <RouterLink class="admin__nav-link" to="/admin/providers">Providers</RouterLink>
         <RouterLink class="admin__nav-link" to="/admin/functions">Functions</RouterLink>
+        <RouterLink class="admin__nav-link" to="/admin/users">Users</RouterLink>
+        <RouterLink class="admin__nav-link" to="/admin/invites">Invites</RouterLink>
+        <RouterLink class="admin__nav-link" to="/admin/audit">Audit</RouterLink>
+        <RouterLink class="admin__nav-link" to="/admin/logs">Logs</RouterLink>
+        <RouterLink class="admin__nav-link" to="/admin/export">Export</RouterLink>
 
         <div class="admin__later">
           <h2 class="admin__later-title">Later</h2>

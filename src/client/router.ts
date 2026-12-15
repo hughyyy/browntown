@@ -1,9 +1,14 @@
 import { createRouter, createWebHistory } from "vue-router";
 import { onUnauthorized } from "./api";
 import AdminForbiddenPage from "./admin/AdminForbiddenPage.vue";
+import AdminAuditPage from "./admin/AdminAuditPage.vue";
+import AdminExportPage from "./admin/AdminExportPage.vue";
 import AdminFunctionsPage from "./admin/AdminFunctionsPage.vue";
+import AdminInvitesPage from "./admin/AdminInvitesPage.vue";
 import AdminLayout from "./admin/AdminLayout.vue";
+import AdminLogsPage from "./admin/AdminLogsPage.vue";
 import AdminProvidersPage from "./admin/AdminProvidersPage.vue";
+import AdminUsersPage from "./admin/AdminUsersPage.vue";
 import ChatPage from "./pages/ChatPage.vue";
 import InvitePage from "./pages/InvitePage.vue";
 import LoginPage from "./pages/LoginPage.vue";
@@ -46,6 +51,11 @@ export const router = createRouter({
         { path: "", redirect: { name: "admin-providers" } },
         { path: "providers", name: "admin-providers", component: AdminProvidersPage },
         { path: "functions", name: "admin-functions", component: AdminFunctionsPage },
+        { path: "users", name: "admin-users", component: AdminUsersPage },
+        { path: "invites", name: "admin-invites", component: AdminInvitesPage },
+        { path: "audit", name: "admin-audit", component: AdminAuditPage },
+        { path: "logs", name: "admin-logs", component: AdminLogsPage },
+        { path: "export", name: "admin-export", component: AdminExportPage },
       ],
     },
     // Public: the new device opens this before it has a session (`FR-41`).

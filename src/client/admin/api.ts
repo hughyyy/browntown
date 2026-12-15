@@ -10,6 +10,14 @@ import type {
   ProviderStatus,
 } from "../../shared/types";
 import { ApiError, request } from "../api";
+import type {
+  AdminAuditEntry,
+  AdminInvite,
+  AdminLogEntry,
+  AdminUser,
+  CreatedInvite,
+  ResetLink,
+} from "./types";
 
 export const PROVIDER_ORDER: readonly ProviderName[] = [
   "klipy",
@@ -215,4 +223,252 @@ export function formatUpdatedAt(epochMs: number | null): string {
     dateStyle: "medium",
     timeStyle: "short",
   }).format(epochMs);
+}
+
+
+// --- users, invites, audit, logs, export ---------------------------------
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : null;
+}
+
+function asString(value: unknown): string | null {
+  return typeof value === "string" && value !== "" ? value : null;
+}
+
+function asNumber(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+/** The largest instant `Intl.DateTimeFormat` accepts (ECMAScript time range). */
+const MAX_TIME = 8_640_000_000_000_000;
+
+function validTime(value: number): number | null {
+  return Number.isFinite(value) && Math.abs(value) <= MAX_TIME ? value : null;
+}
+
+function asTime(value: unknown): number | null {
+  if (typeof value === "number") return validTime(value);
+  if (typeof value === "string" && value.trim() !== "") {
+    const parsed = Date.parse(value);
+    if (Number.isFinite(parsed)) return validTime(parsed);
+    const numeric = Number(value);
+    if (Number.isFinite(numeric)) return validTime(numeric);
+  }
+  return null;
+}
+
+function asLabel(value: unknown): string | null {
+  if (typeof value === "string" && value !== "") return value;
+  if (typeof value === "number") return String(value);
+  const record = asRecord(value);
+  if (record === null) return null;
+  return asString(record.handle) ?? asString(record.displayName) ?? asString(record.name);
+}
+
+function unwrapList(raw: unknown, keys: readonly string[]): unknown[] {
+  if (Array.isArray(raw)) return raw;
+  const record = asRecord(raw);
+  if (record === null) return [];
+  for (const key of keys) {
+    const value = record[key];
+    if (Array.isArray(value)) return value;
+  }
+  return [];
+}
+
+function toAdminUser(value: unknown): AdminUser | null {
+  const outer = asRecord(value);
+  if (outer === null) return null;
+  const nested = asRecord(outer.user);
+  const row = nested === null ? outer : { ...outer, ...nested };
+  const id = asNumber(row.id);
+  const handle = asString(row.handle);
+  if (id === null || handle === null) return null;
+  return {
+    id,
+    handle,
+    displayName: asString(row.displayName) ?? handle,
+    avatarUrl: asString(row.avatarUrl),
+    isAdmin: row.isAdmin === true || row.role === "admin",
+    isActive:
+      typeof row.isActive === "boolean"
+        ? row.isActive
+        : typeof row.active === "boolean"
+          ? row.active
+          : true,
+    lastSeenAt: asTime(row.lastSeenAt ?? row.lastSeen ?? null),
+  };
+}
+
+function toInvite(value: unknown): AdminInvite | null {
+  const row = asRecord(value);
+  if (row === null) return null;
+  const id = asString(row.id);
+  const createdAt = asTime(row.createdAt);
+  const expiresAt = asTime(row.expiresAt);
+  if (id === null || createdAt === null || expiresAt === null) return null;
+  return {
+    id,
+    createdAt,
+    expiresAt,
+    usedByHandle: asString(row.usedByHandle),
+    usedAt: asTime(row.usedAt),
+    revokedAt: asTime(row.revokedAt),
+    targetedHandle: asString(row.targetedHandle),
+  };
+}
+
+function toCreatedInvite(value: unknown): CreatedInvite | null {
+  const outer = asRecord(value);
+  if (outer === null) return null;
+  const inner = asRecord(outer.invite) ?? outer;
+  const url = asString(inner.url);
+  const expiresAt = asTime(inner.expiresAt);
+  if (url === null || expiresAt === null) return null;
+  return { code: asString(inner.code), url, expiresAt };
+}
+
+function toResetLink(value: unknown): ResetLink | null {
+  const outer = asRecord(value);
+  if (outer === null) return null;
+  const inner = asRecord(outer.resetLink) ?? asRecord(outer.link) ?? outer;
+  const url = asString(inner.url);
+  const expiresAt = asTime(inner.expiresAt);
+  if (url === null || expiresAt === null) return null;
+  return { url, expiresAt };
+}
+
+function toAudit(value: unknown): AdminAuditEntry | null {
+  const row = asRecord(value);
+  if (row === null) return null;
+  const rawId = row.id;
+  const id = typeof rawId === "number" || typeof rawId === "string" ? rawId : null;
+  return {
+    id,
+    at: asTime(row.at ?? row.time ?? row.createdAt ?? row.created_at),
+    actor:
+      asLabel(row.actor) ??
+      asLabel(row.actorHandle) ??
+      asLabel(row.actor_handle) ??
+      asLabel(row.user),
+    action: asString(row.action) ?? asString(row.kind) ?? "event",
+    target:
+      asLabel(row.target) ??
+      asLabel(row.targetHandle) ??
+      asLabel(row.target_handle) ??
+      asLabel(row.targetId),
+    ip: asString(row.ip) ?? asString(row.ipAddress) ?? asString(row.ip_address),
+  };
+}
+
+const PINO_LEVELS: Record<number, string> = {
+  10: "trace",
+  20: "debug",
+  30: "info",
+  40: "warn",
+  50: "error",
+  60: "fatal",
+};
+
+function logLevel(value: unknown): string {
+  const numeric = typeof value === "number" ? value : typeof value === "string" && value.trim() !== "" ? Number(value) : NaN;
+  if (Number.isFinite(numeric) && PINO_LEVELS[numeric] !== undefined) return PINO_LEVELS[numeric];
+  const named = (
+    asString(value) ??
+    asString((value as { levelname?: unknown } | null)?.levelname) ??
+    "info"
+  ).toLowerCase();
+  return named === "warning" ? "warn" : named;
+}
+
+function toLog(value: unknown): AdminLogEntry {
+  const raw = typeof value === "string" ? value : JSON.stringify(value);
+  let record = asRecord(value);
+  if (record === null && typeof value === "string") {
+    try {
+      record = asRecord(JSON.parse(value));
+    } catch {
+      record = null;
+    }
+  }
+  if (record === null) {
+    return { at: null, level: "info", message: raw, raw };
+  }
+  const level = logLevel(record.level ?? record.levelname ?? record.severity);
+  return {
+    at: asTime(record.at ?? record.time ?? record.createdAt ?? record.timestamp),
+    level,
+    message:
+      asString(record.message) ??
+      asString(record.msg) ??
+      asString(record.text) ??
+      raw,
+    raw,
+  };
+}
+
+export async function listAdminUsers(query: string, limit = 50): Promise<AdminUser[]> {
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (query.trim() !== "") params.set("q", query.trim());
+  const raw = await request<unknown>(`/api/admin/users?${params.toString()}`);
+  return unwrapList(raw, ["users"])
+    .map(toAdminUser)
+    .filter((user): user is AdminUser => user !== null);
+}
+
+export async function patchAdminUser(
+  id: number,
+  patch: { isAdmin?: boolean; isActive?: boolean },
+): Promise<void> {
+  await request<unknown>(`/api/admin/users/${id}`, { method: "PATCH", json: patch });
+}
+
+export async function createResetLink(id: number): Promise<ResetLink> {
+  const raw = await request<unknown>(`/api/admin/users/${id}/reset-link`, { method: "POST" });
+  const link = toResetLink(raw);
+  if (link === null) throw new Error("The server's reset link was incomplete.");
+  return link;
+}
+
+export async function listAdminInvites(): Promise<AdminInvite[]> {
+  const raw = await request<unknown>("/api/admin/invites");
+  return unwrapList(raw, ["invites"])
+    .map(toInvite)
+    .filter((invite): invite is AdminInvite => invite !== null)
+    .sort((a, b) => b.createdAt - a.createdAt);
+}
+
+export async function createInvite(): Promise<CreatedInvite> {
+  const raw = await request<unknown>("/api/invites", { method: "POST" });
+  const invite = toCreatedInvite(raw);
+  if (invite === null) throw new Error("The server's invite was incomplete.");
+  return invite;
+}
+
+export async function revokeInvite(id: string): Promise<void> {
+  await request<unknown>(`/api/admin/invites/${id}`, { method: "DELETE" });
+}
+
+export async function listAudit(
+  limit = 50,
+  before?: number | null,
+): Promise<AdminAuditEntry[]> {
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (before !== undefined && before !== null && String(before) !== "") {
+    params.set("before", String(before));
+  }
+  const raw = await request<unknown>(`/api/admin/audit?${params.toString()}`);
+  return unwrapList(raw, ["entries", "events", "audit"])
+    .map(toAudit)
+    .filter((entry): entry is AdminAuditEntry => entry !== null);
+}
+
+export async function listLogs(limit = 500): Promise<AdminLogEntry[]> {
+  const raw = await request<unknown>(`/api/admin/logs?limit=${limit}`);
+  return unwrapList(raw, ["logs", "lines"]).map(toLog);
+}
+
+export async function exportAdminData(): Promise<unknown> {
+  return request<unknown>("/api/admin/export");
 }
