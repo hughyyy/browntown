@@ -81,7 +81,8 @@ effect. Initial kinds, all parameterised and validated:
 
 Execution is `apply(proposal)` inside the same transaction that marks the proposal
 `applied`; a throw marks `apply_failed` with the message, notifies the proposer and logs
-(`NFR-18`). Nothing is silently half-applied.
+(`NFR-18`). Nothing is silently half-applied, and nothing is undone automatically: a later
+action can revert it (`D-64`).
 
 **Governance of governance** (`FR-60`): the catalogue rows are data. Proposing “add an
 action kind”, “change a price” or “disable pinning” is another action whose parameters edit
@@ -95,7 +96,8 @@ refuse kinds it cannot apply.
   `pin` charge) and `transfer_out`; the spend row and the object it pays for commit together
   (`NFR-17`), so a retry cannot double-charge.
 - Transfer: debit and credit are two ledger rows in one transaction (`D-63`); the dialog on a
-  profile takes an amount and a confirmation. Limits are `O-38`.
+  profile takes an amount and a confirmation. Any whole amount up to the sender's balance,
+  no fee and no daily cap; person accounts only (`D-65`).
 - Balance: derived, never stored; a read is `SUM(delta)` for the current day.
 - Visibility: public balance on the profile card and member list; the ledger itself is for
   the owner and admins (`O-36`).

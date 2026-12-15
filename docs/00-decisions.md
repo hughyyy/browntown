@@ -89,13 +89,13 @@ updated in the same commit.
 | D-61 | Pinning costs 5 tokens, unpinning 5, and swapping one pinned message for another is a single 5-token charge covering both. | user |
 | D-62 | Flair is ≤16 characters. A passed action suppresses a flair for 8 hours (it returns automatically) or overwrites it with another for 8 hours at 10 tokens; durations are configurable later. | user |
 | D-63 | Token transfers between users are in scope: a profile card carries a Send tokens button with an amount-and-confirmation dialog; debit and credit commit together. | user |
+| D-64 | A failed action execution notifies the proposer and logs; nothing is undone automatically and a later action can revert it. | user |
+| D-65 | Token transfers move any whole amount up to the sender's balance, with no fee, daily cap or minimum; only person accounts can send or receive (an agent cannot spend, so tokens sent to one would be lost). | user |
 
 ## Open
 
-| ID | Question | Round |
-|----|----------|-------|
-| O-35 | Failed action execution: notify the proposer and log, with no automatic undo (proposed). Confirm. | next |
-| O-38 | Transfer limits: any amount up to the sender's balance, a per-day cap, or a minimum? And may a transfer be sent to an agent account? | next |
+None. `O-35` and `O-38` closed as `D-64` and `D-65`.
+
 ## Implementation choices (no product consequence)
 
 These are settled during the build, not asked: the alert webhook vendor, which six
