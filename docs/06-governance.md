@@ -33,6 +33,9 @@ ALTER TABLE conversations ADD COLUMN background_key TEXT; -- media storage key
 ALTER TABLE users ADD COLUMN flair TEXT;                  -- ≤24 chars, nullable
 
 -- catalogue and proposals
+flair_overrides(user_id, kind, flair NULL, expires_at, by_action_id)
+                 -- kind: suppress|overwrite; suppressed returns the user's own flair at expiry
+
 actions(id, name, kind, parameters_schema, default_cost, enabled, updated_at)
 action_proposals(id, action_id, conversation_id, proposed_by, params_json,
                  poll_id, status, executed_at, error, created_at)
@@ -40,13 +43,17 @@ action_proposals(id, action_id, conversation_id, proposed_by, params_json,
 
 -- money
 token_ledger(id, user_id, delta, reason, ref_type, ref_id, at)
-                 -- reason: daily_grant|poll_create|action_propose|agent_invoke|admin_adjust
+                 -- reason: daily_grant|poll_create|action_propose|agent_invoke|pin|unpin
+                 --         |transfer_out|transfer_in|admin_adjust
 ```
 
 Balance is always `SUM(delta)` for the current UTC day; the midnight grant is one ledger row
 per user per day (`+50`), not a stored counter that can drift.
 
 ## 3. Poll lifecycle
+
+Polls live in **groups only** (`O-28`): channels are broadcast-shaped, DMs are a two-party
+conversation.
 
 1. `POST /api/conversations/:id/polls` — validates balance, charges `poll_create` in the same
    transaction as the poll and its system message, returns the poll.
@@ -68,7 +75,8 @@ effect. Initial kinds, all parameterised and validated:
 | `clear_channel_background` | — | 5 | nulling it |
 | `set_channel_topic` | `topic` | 5 | writing `conversations.topic` |
 | `set_member_flair` | `userId`, `flair` | 5 | writing `users.flair` |
-| `strip_member_flair` | `userId`, `durationHours?` | 5 | nulling it, with a revert timer |
+| `suppress_member_flair` | `userId`, `durationHours` (8) | 5 | a `suppress` row that hides the flair until it expires |
+| `overwrite_member_flair` | `userId`, `flair`, `durationHours` (8) | 10 | an `overwrite` row holding the temporary flair |
 | `set_member_voice` | `userId`, `voice` | 5 | writing the TTS preference |
 
 Execution is `apply(proposal)` inside the same transaction that marks the proposal
@@ -83,8 +91,11 @@ refuse kinds it cannot apply.
 ## 5. Tokens
 
 - Grant: at 00:00 UTC, one `daily_grant` ledger row of `+50` per active account.
-- Spend: `poll_create`, `action_propose`, `agent_invoke`; the spend row and the object it
-  pays for commit together (`NFR-17`), so a retry cannot double-charge.
+- Spend: `poll_create`, `action_propose`, `agent_invoke`, `pin`, `unpin` (a swap is one
+  `pin` charge) and `transfer_out`; the spend row and the object it pays for commit together
+  (`NFR-17`), so a retry cannot double-charge.
+- Transfer: debit and credit are two ledger rows in one transaction (`D-63`); the dialog on a
+  profile takes an amount and a confirmation. Limits are `O-38`.
 - Balance: derived, never stored; a read is `SUM(delta)` for the current day.
 - Visibility: public balance on the profile card and member list; the ledger itself is for
   the owner and admins (`O-36`).
@@ -99,8 +110,9 @@ refuse kinds it cannot apply.
   (`D-53`).
 - **Pins**: a header panel listing up to five, with pinner and time; message deletion removes
   the pin. Rights and the cap are `O-33`.
-- **Flair**: shown next to the display name in the message list, member list and profile;
-  self-service, moderated by action (`O-34`).
+- **Flair**: up to 16 characters, shown next to the display name in the message list, member
+  list and profile; self-service, and an action can suppress it or overwrite it for 8 hours
+  (`D-62`). A sweep restores the previous state at `expires_at`.
 
 ## 7. Invariants
 

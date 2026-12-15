@@ -171,7 +171,7 @@ Owner-stated feature set. Decisions `D-55`…`D-60`; open questions `O-28`…`O-
 
 | ID | Requirement |
 |----|-------------|
-| FR-53 | Any member with enough tokens can create a poll in a group or channel: a question (≤200 chars), a kind — `yes_no`, fixed `options`, or `open` answers — and `single` or `multiple` choice. Fixed polls carry 2–10 options; a poll may carry a duration (default 24 h) and closes early on the creator’s or an owner/admin’s request. Results update live, show counts and voters on hover, and a closed poll shows the final tally. (`D-57`) |
+| FR-53 | Any member with enough tokens can create a poll in a **group** (channels and DMs have none): a question (≤200 chars), a kind — `yes_no`, fixed `options`, or `open` answers — and `single` or `multiple` choice. Fixed polls carry 2–10 options; a poll may carry a duration (default 24 h) and closes early on the creator’s or an owner/admin’s request. Results update live, show counts and voters on hover, and a closed poll shows the final tally. (`D-57`) |
 | FR-54 | In an `open` poll any member may add an option (≤80 chars) until the poll closes; duplicates are refused case-insensitively and each added option shows who added it. One vote per member (per option for `multiple`); a vote may be changed until close. |
 
 ### 11.2 Channel surfaces
@@ -180,14 +180,14 @@ Owner-stated feature set. Decisions `D-55`…`D-60`; open questions `O-28`…`O-
 |----|-------------|
 | FR-55 | A channel carries a **background image**, shown behind the message pane with a contrast-safe overlay, legible in every theme. Uploaded through the media path, served only to members, replaced or cleared by an owner/admin or by a passed action. |
 | FR-56 | A channel carries a short **topic** (≤140 chars) shown in its header, editable by an owner/admin. |
-| FR-57 | Any member can **pin** a message; up to 5 pins per conversation, listed in a panel from the header, with the pinning user and time. Unpinning follows the same rule as pinning. Pins survive edits and disappear with a deleted message. |
-| FR-58 | A user may set a **flair** — a short label (≤24 chars, letters/numbers/emoji) shown next to their display name everywhere. It can be removed, or set for a period, by a passed action (`FR-59`). (`D-59`) |
+| FR-57 | Any member can **pin** a message for **5 tokens**; unpinning costs 5, and replacing one pinned message with another costs 5 total (the unpin and the pin are one charge). Up to 5 pins per conversation, listed in a panel from the header with the pinning user and time. Pins survive edits and disappear with a deleted message. (`D-61`) |
+| FR-58 | A user may set a **flair** — a label of up to **16 characters** (letters, numbers, emoji) shown next to their display name everywhere. It can be **suppressed** for 8 hours by a passed action, after which it returns automatically, or **overwritten** by another flair for 8 hours (`FR-59`). (`D-59`, `D-62`) |
 
 ### 11.3 Actions and proposals
 
 | ID | Requirement |
 |----|-------------|
-| FR-59 | An **action** is a named, parameterised change the server can apply. The initial catalogue: `set_channel_background`, `set_channel_topic`, `set_member_flair`, `strip_member_flair` (with an optional duration), `set_member_voice` (TTS voice/model). Proposing an action opens a **yes/no poll** attached to it; the proposer is recorded with the parameters, and when the poll passes the server applies the change and records the result. A failed application notifies the proposer and is logged, never rolled back silently. (`D-58`) |
+| FR-59 | An **action** is a named, parameterised change the server can apply. The initial catalogue: `set_channel_background`, `set_channel_topic`, `set_member_flair`, `suppress_member_flair` (8 h, then the flair returns), `overwrite_member_flair` (10 tokens, 8 h), `set_member_voice` (TTS voice/model). Proposing an action opens a **yes/no poll** attached to it; the proposer is recorded with the parameters, and when the poll passes the server applies the change and records the result. A failed application notifies the proposer and is logged, never rolled back silently. (`D-58`) |
 | FR-60 | The catalogue and the token price of each action are data, editable in the admin console; a new or edited action is itself an object that can be proposed and voted on (for example “remove X’s flair for 7 days”), so governance can change governance. (`D-58`) |
 
 ### 11.4 Tokens
@@ -195,8 +195,8 @@ Owner-stated feature set. Decisions `D-55`…`D-60`; open questions `O-28`…`O-
 | ID | Requirement |
 |----|-------------|
 | FR-61 | Every account holds a **token balance**. At UTC midnight the balance is reset to **50** (unspent tokens do not accrue); the balance is public on the profile card and in the member list. (`D-55`) |
-| FR-62 | Starting a poll, proposing an action and invoking an agent each cost **5 tokens** by default (the price is per action in the catalogue), deducted from the invoking user at the moment of the attempt; an insufficient balance blocks the action with a clear message and spends nothing. (`D-56`) |
-| FR-63 | A token **ledger** records every grant and spend with reason, reference (poll, action, agent run) and timestamp; the balance is always derivable from it, and the ledger is visible to the user and to admins. No transfer between users in v1 (`O-37`). |
+| FR-62 | Starting a poll, proposing an action, invoking an agent, pinning, unpinning and replacing a pin each cost **5 tokens** by default; overwriting another user’s flair costs **10**. Prices are per action in the catalogue (the price is per action in the catalogue), deducted from the invoking user at the moment of the attempt; an insufficient balance blocks the action with a clear message and spends nothing. (`D-56`) |
+| FR-63 | A token **ledger** records every grant and spend, and every **transfer** between users, with reason, reference and timestamp; the balance is always derivable from it. A user’s profile card carries a **Send tokens** button that opens a small dialog for amount and confirmation; the debit and credit commit in one transaction and neither balance may go negative. The ledger is visible to the user and to admins. (`D-63`) |
 
 ### 11.5 Non-functional additions
 
@@ -211,5 +211,6 @@ Voice/video calls, screen sharing, message threads, forwarding, pinning, disappe
 messages, per-message read receipts, generic file attachments, Web Push notifications (v2),
 admin moderation read access, revealing deleted messages, agent-initiated messages without
 a mention, agent tool use beyond conversation context and web search, token transfers between
-users, free-form user-defined action types, federation, multiple workspaces, native apps,
-SMS/email notifications, payments, message import from WhatsApp.
+free-form user-defined action types, token purchases or any real-money exchange, federation,
+multiple workspaces, native apps, SMS/email notifications, payments, message import from
+WhatsApp.

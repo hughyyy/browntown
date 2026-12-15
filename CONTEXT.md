@@ -46,3 +46,6 @@ One word per concept. Use these names in code, schema, API and UI copy.
 | **Flair** | A short label a user shows beside their display name; removable by a passed action. |
 | **Pin** | A message kept in the conversation's header panel, with pinner and time. |
 | **Topic** | One line in a channel header, editable by its owner or an admin. |
+| **Suppression** | An action hiding a user's flair for 8 hours; the flair returns automatically at expiry. |
+| **Overwrite** | An action replacing a user's flair for 8 hours (10 tokens); the original returns at expiry. |
+| **Transfer** | Moving tokens from one user to another through the profile card dialog; two ledger rows, one transaction. |
