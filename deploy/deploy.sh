@@ -14,6 +14,12 @@ GIT_SHA="$(git rev-parse --short HEAD)"
 export GIT_SHA
 IMAGE="browntown-app:${GIT_SHA}"
 
+# The container's version string comes from the env file, so keep it in step with
+# the image tag; otherwise /healthz reports the previous deploy.
+if [[ -f deploy/.env ]]; then
+  sed -i "s/^GIT_SHA=.*/GIT_SHA=${GIT_SHA}/" deploy/.env
+fi
+
 echo "deploy: building ${IMAGE}"
 docker compose -f deploy/compose.yaml build
 
