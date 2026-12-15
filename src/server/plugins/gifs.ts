@@ -7,7 +7,7 @@
  *
  *   GET /api/config → {gifs: {provider, apiKey, baseUrl, imageHosts}, version}
  *
- * The key is public by design (`KLIPY_API_KEY` ships to the client), so the route
+ * The key is public by design (it ships to the client), so the route
  * needs no session — the composer is reachable before a socket is open and the
  * login page can prefetch it. It is still rate-limited per caller, because it
  * hands out a third-party credential. Without a key it answers 200 with
@@ -19,6 +19,7 @@
  */
 import type { FastifyPluginAsync } from "fastify";
 import { rateLimitKey } from "../media/viewer.js";
+import { createProviderService } from "../providers/service.js";
 
 /** What the browser must know to call the provider itself. */
 export interface ClientConfig {
@@ -45,11 +46,16 @@ const KLIPY_IMAGE_HOSTS = [
 const CONFIG_RATE_LIMIT = { max: 60, timeWindow: "1 minute", keyGenerator: rateLimitKey };
 
 const gifsPlugin: FastifyPluginAsync = async (app) => {
+  // The console is the source of truth (`D-44`): a key saved there wins over the
+  // deployment's environment variable, so rotating it needs no redeploy.
+  const providers = createProviderService(app.db, { tokenKey: app.config.tokenEncKey });
+
   app.get("/config", { config: { rateLimit: CONFIG_RATE_LIMIT } }, async () => {
+    const stored = providers.readToken("klipy");
     const body: ClientConfig = {
       gifs: {
         provider: "klipy",
-        apiKey: app.config.klipyApiKey,
+        apiKey: stored ?? app.config.klipyApiKey,
         baseUrl: KLIPY_BASE_URL,
         imageHosts: [...KLIPY_IMAGE_HOSTS],
       },

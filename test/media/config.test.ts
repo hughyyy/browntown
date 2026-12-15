@@ -5,6 +5,7 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createProviderService } from "../../src/server/providers/service.js";
 import { createHarness } from "./helpers.js";
 
 interface ConfigBody {
@@ -58,4 +59,18 @@ test("the public config route is rate limited", async (t) => {
     if (lastStatus === 429) break;
   }
   assert.equal(lastStatus, 429, "the 61st call in a minute is refused");
+});
+
+test("a key saved in the console is served to the browser, ahead of the environment", async (t) => {
+  const TOKEN_KEY = "a".repeat(64);
+  const h = await createHarness({ TOKEN_ENC_KEY: TOKEN_KEY, KLIPY_API_KEY: "from-env-key" });
+  t.after(() => h.close());
+
+  const providers = createProviderService(h.db, { tokenKey: TOKEN_KEY });
+  providers.setProviderToken("klipy", "console-key-abcdef1234");
+
+  const response = await h.inject(null, { method: "GET", url: "/api/config" });
+  assert.equal(response.statusCode, 200, response.body);
+  const body = response.json() as ConfigBody;
+  assert.equal(body.gifs.apiKey, "console-key-abcdef1234");
 });
