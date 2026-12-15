@@ -84,3 +84,15 @@ Kept current by the orchestrator. Facts marked with the worker report that owns 
 
 Rules per wave: contracts first in `src/shared` or the migration, one writer per directory,
 workers do not edit `package.json` or run git, the orchestrator runs the gate once per wave.
+
+## Progress (2026-12-15)
+
+| Wave | Commit(s) | Deployed | Live verification |
+|------|-----------|----------|-------------------|
+| W1 onboarding/handle/self/recording | `7a7e18e` | yes | needsProfile true→false; cooldown 429; reserved 409; self pinned; activity frame |
+| W2 registry + mention spans | `9e7e87e` | yes | masked tokens, function map, span offsets |
+| W3 console API + agent identity | `edc2aaa` | yes | audit rows, export without secrets, redacted logs, agent CRUD, directory |
+| W4 agent runtime + agents UI | `fdfa6f0` | yes | mention enqueued a run; failed cleanly with `provider_token_missing`; no reply posted |
+| W5 read-aloud + autoplay | running | — | — |
+
+Every wave gated with `scripts/verify.sh` before deploy; 212 tests at W4.
