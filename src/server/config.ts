@@ -40,6 +40,11 @@ const envSchema = z
     PUBLIC_ORIGIN: optional(z.url("must be an absolute URL, e.g. https://chat.example.com")),
     LOG_LEVEL: z.enum(LOG_LEVELS).default("info"),
     KLIPY_API_KEY: optional(z.string().min(1)),
+    // Provider tokens are stored encrypted (`D-50`). Optional because nothing
+    // needs writing them to run the app; a write without it answers 503.
+    TOKEN_ENC_KEY: optional(
+      z.string().regex(/^[0-9a-fA-F]{64}$/, "must be 64 hex characters (32 bytes)"),
+    ),
     GIT_SHA: optional(z.string().min(1)),
   })
   .superRefine((env, ctx) => {
@@ -65,6 +70,8 @@ export type AppConfig = {
   publicOrigin: string;
   logLevel: LogLevel;
   klipyApiKey: string | null;
+  /** AES-256 key for `providers/crypto.ts`; null until the operator sets it. */
+  tokenEncKey: string | null;
   /** `GIT_SHA` (12 chars) when set, otherwise the package version. */
   version: string;
 };
@@ -100,6 +107,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     publicOrigin: parsedEnv.PUBLIC_ORIGIN ?? `http://localhost:${port}`,
     logLevel: parsedEnv.LOG_LEVEL,
     klipyApiKey: parsedEnv.KLIPY_API_KEY ?? null,
+    tokenEncKey: parsedEnv.TOKEN_ENC_KEY ?? null,
     version,
   };
 }

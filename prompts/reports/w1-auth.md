@@ -6,7 +6,7 @@
 - `auth/guard.ts` + `auth/cookie.ts` `requireUser`/`requireAdmin`, Origin check on non-GET, cookie refresh on the 5-min slide.
 - `sessions/` 256-bit token, SHA-256 stored, 30-day sliding, writes at most every 5 min (also stamps `last_seen_at`), list/revoke/revokeOthers, UA→device.
 - `users/` handle/display/status/theme rules, escaped `LIKE` search (20 cap), profile mapping, replaced-avatar file deletion.
-- `plugins/auth.ts` 15 routes; `cli/admin-create.ts` + `cli/create-admin.ts` (the path package.json names); `test/auth/` 76 tests.
+- `plugins/auth.ts` 15 routes; `cli/admin-create.ts` + `cli/create-admin.ts` (the path package.json names); `test/auth/` 86 tests.
 
 ## Routes (prefix `/api`)
 | Method | Path | Auth | Body → response |
@@ -59,7 +59,7 @@ origin_mismatch`.
 
 ## Outputs
 `npx tsc -p tsconfig.server.json --noEmit` → no output, exit 0.
-`node --import tsx --test test/auth/**` → `tests 76 / pass 76 / fail 0 / duration_ms 5471`.
+`node --import tsx --test test/auth/**` → `tests 86 / pass 86 / fail 0 / duration_ms 4999`.
 
 ```
 login wrong password   → 401 {"error":{"code":"invalid_credentials","message":"Wrong handle or password."}}
@@ -114,3 +114,29 @@ NODE_ENV=production   → set-cookie: bt_session=…; Max-Age=2592000; Path=/; H
   reservation and cooldown bypass and the live-handle 409, plus injected-clock boundary tests at 48 h/72 h.
 - Live: `needsProfile` true→false, `ada`→`ada_k` with a 72 h reservation row, immediate retry 429
   (`retryAfter:172800`, `Retry-After: 172800`), admin rename 200 past the cooldown, onto `grace` 409.
+
+## Delta — provider registry (2026-12-14, FR-52a, D-44 / D-50)
+- `005_providers.sql`: `provider_settings(provider PK, token_ciphertext, key_id, updated_at)` and
+  `function_settings(function PK, provider, model, voice, updated_at)`.
+- `providers/crypto.ts`: AES-256-GCM, envelope `v1:<keyId>:<iv>:<tag>:<ciphertext>` (base64url parts, 12-byte
+  IV), `keyId` = first 8 hex chars of the key. `TokenKeyError` (missing/malformed key) is distinct from
+  `TokenCipherError` (wrong key id, corrupt envelope, failed GCM authentication); no message carries a token or
+  the key.
+- `config.ts`: `TOKEN_ENC_KEY` optional (64 hex chars), exposed as `config.tokenEncKey`; a malformed value is a
+  config error at boot. `deploy/.env` must set it (`D-50`); `.env.example` is foundation-owned and not updated.
+- `providers/service.ts` reads both tables. Defaults: transcription `local`/`small` (`D-25`), agents `xai`,
+  tts `local` (`D-40`), gifs `klipy` (`D-27`), web_search `scrappey`; a stored row wins entirely.
+- Routes (admin; the lists are bare arrays, as specified): `GET /api/admin/providers` → `ProviderStatus[]`
+  (decrypts only for `last4`; null when the key is absent or a row is unreadable), `PUT …/:provider {token}` →
+  `ProviderStatus` (400 `invalid_provider`, 503 `token_encryption_unavailable` without the key),
+  `DELETE …/:provider` → 204, `GET /api/admin/functions` → `FunctionSetting[]` (all five, defaults merged),
+  `PUT …/:function {provider, model?, voice?}` (provider may be `local`) → `FunctionSetting`
+  (400 `invalid_function` / `invalid_provider`).
+- Notes: tokens shorter than 8 characters report `last4: null` (a short secret is never partly echoed);
+  `key_id` sits beside each envelope for rotation; the only read-path decryption is the 4-char mask.
+- Tests (`providers.test.ts`, 10): round-trip + fresh IV, tamper/tag/wrong-key/corrupt-envelope, missing and
+  malformed key, masked list never containing the token, envelope and `key_id` at rest, unreadable row → null,
+  unknown provider 400, member 403 / anonymous 401 on all five routes, 503 write without the key, function
+  defaults + upsert + `local` + 400s, short-token masking, a foreign key cannot read.
+- Live: 5 statuses → PUT xai (`last4: "ijkl"`) → list without the token, row `v1:01234567:…` → tts → xai/eve →
+  merged function list → unknown provider/function 400.

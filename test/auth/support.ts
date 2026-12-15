@@ -36,7 +36,11 @@ export interface AuthFixture {
   dir: string;
 }
 
-export async function createFixture(t: TestContext): Promise<AuthFixture> {
+export async function createFixture(
+  t: TestContext,
+  /** Extra environment, e.g. `{ TOKEN_ENC_KEY: "…" }`. */
+  env: Record<string, string> = {},
+): Promise<AuthFixture> {
   const dir = mkdtempSync(join(tmpdir(), "browntown-auth-"));
   const mediaDir = join(dir, "media");
   // `app.config.mediaDir` must be the directory the store writes to: avatar
@@ -47,6 +51,7 @@ export async function createFixture(t: TestContext): Promise<AuthFixture> {
     PUBLIC_ORIGIN: TEST_ORIGIN,
     DATABASE_PATH: join(dir, "browntown.db"),
     MEDIA_DIR: mediaDir,
+    ...env,
   });
   const db = openDatabase({ path: join(dir, "browntown.db") });
   const access = createAccess(db);

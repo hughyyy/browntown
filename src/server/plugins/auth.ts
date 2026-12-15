@@ -45,6 +45,13 @@ import {
 } from "../auth/password.js";
 import { AppError } from "../errors.js";
 import { ImageRejectedError, type StoredImage } from "../media/storage.js";
+import { TokenKeyError } from "../providers/crypto.js";
+import {
+  createProviderService,
+  isFunctionName,
+  isFunctionProvider,
+  isProviderName,
+} from "../providers/service.js";
 import type { Hub } from "../realtime/hub.js";
 import { createSessionService } from "../sessions/service.js";
 import { deleteAvatarFiles } from "../users/avatar.js";
@@ -89,6 +96,14 @@ const codeParams = z.object({ code: z.string().min(1).max(INVITE_CODE_MAX_LENGTH
 const directoryQuery = z.object({ q: z.string().max(64).optional() });
 const pairingCodeParams = z.object({ code: z.string().min(1).max(100) });
 const handleBody = z.strictObject({ handle: z.string().min(1).max(64) });
+const providerParams = z.object({ provider: z.string().min(1).max(32) });
+const functionParams = z.object({ function: z.string().min(1).max(32) });
+const providerTokenBody = z.strictObject({ token: z.string().min(1).max(4096) });
+const functionBody = z.strictObject({
+  provider: z.string().min(1).max(32),
+  model: z.string().max(200).nullable().optional(),
+  voice: z.string().max(100).nullable().optional(),
+});
 
 /** The device secret travels in a header, so it never lands in a URL or a log. */
 function pairingSecretOf(request: FastifyRequest): string | null {
@@ -111,6 +126,7 @@ function endSession(hub: Hub, userId: number, sessionId: number): void {
 const authPlugin: FastifyPluginAsync = async (app) => {
   const users = createUserService(app.db);
   const sessions = createSessionService(app.db);
+  const providers = createProviderService(app.db, { tokenKey: app.config.tokenEncKey });
 
   app.addHook("onRequest", originGuard);
 
@@ -434,6 +450,57 @@ const authPlugin: FastifyPluginAsync = async (app) => {
     const account = changeHandleAsAdmin(app.db, { userId: id, handle: body.handle });
     return { user: users.toPublic(account, presenceOf(app, account.id)) };
   });
+  // `FR-52a` / `D-44`: the provider registry. Tokens are write-only (`D-50`);
+  // the lists are returned exactly as `ProviderStatus[]` / `FunctionSetting[]`.
+  app.get("/admin/providers", { preHandler: requireAdmin }, async () => providers.listProviders());
+
+  app.put("/admin/providers/:provider", { preHandler: requireAdmin }, async (request) => {
+    const { provider: raw } = providerParams.parse(request.params);
+    const name = raw.trim().toLowerCase();
+    if (!isProviderName(name)) {
+      throw new AppError("invalid_provider", `Unknown provider "${raw}".`, 400);
+    }
+    const body = providerTokenBody.parse(request.body);
+    try {
+      return providers.setProviderToken(name, body.token);
+    } catch (error) {
+      if (error instanceof TokenKeyError) {
+        throw new AppError(
+          "token_encryption_unavailable",
+          "Provider tokens cannot be stored: TOKEN_ENC_KEY is not configured.",
+          503,
+        );
+      }
+      throw error;
+    }
+  });
+
+  app.delete("/admin/providers/:provider", { preHandler: requireAdmin }, async (request, reply) => {
+    const { provider: raw } = providerParams.parse(request.params);
+    const name = raw.trim().toLowerCase();
+    if (!isProviderName(name)) {
+      throw new AppError("invalid_provider", `Unknown provider "${raw}".`, 400);
+    }
+    providers.removeProviderToken(name);
+    return reply.code(204).send();
+  });
+
+  app.get("/admin/functions", { preHandler: requireAdmin }, async () => providers.listFunctions());
+
+  app.put("/admin/functions/:function", { preHandler: requireAdmin }, async (request) => {
+    const { function: raw } = functionParams.parse(request.params);
+    const name = raw.trim().toLowerCase();
+    if (!isFunctionName(name)) {
+      throw new AppError("invalid_function", `Unknown function "${raw}".`, 400);
+    }
+    const body = functionBody.parse(request.body);
+    const provider = body.provider.trim().toLowerCase();
+    if (!isFunctionProvider(provider)) {
+      throw new AppError("invalid_provider", `Unknown provider "${body.provider}".`, 400);
+    }
+    return providers.setFunction(name, { provider, model: body.model, voice: body.voice });
+  });
+
 };
 
 export default authPlugin;
