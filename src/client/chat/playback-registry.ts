@@ -18,3 +18,8 @@ export function claimPlayback(attachmentId: number, pauseSelf: PauseSelf): void 
 export function releasePlayback(attachmentId: number, pauseSelf: PauseSelf): void {
   if (active.get(attachmentId) === pauseSelf) active.delete(attachmentId);
 }
+
+/** Pauses every live note, e.g. when read-aloud starts. */
+export function pauseAllPlayback(): void {
+  for (const pause of active.values()) pause();
+}

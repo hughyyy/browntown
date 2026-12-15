@@ -24,9 +24,18 @@ export interface MeUser extends PublicUser {
   needsProfile: boolean;
 }
 
+/** Account-level media choices (`POST /api/me/media-preferences`). */
+export interface MediaPreferences {
+  /** Saved TTS voice id; null means the provider's default. */
+  ttsVoice: string | null;
+  /** Voice-note autoplay; on unless the account says otherwise. */
+  autoplayVoice: boolean;
+}
+
 export interface Me {
   user: MeUser;
   preferences: UserPreferences;
+  media: MediaPreferences;
 }
 
 export type SessionStatus = "unknown" | "loading" | "signed-in" | "signed-out" | "error";
@@ -50,6 +59,34 @@ const DEFAULT_PREFERENCES: UserPreferences = {
   transcriptMode: "on-play",
 };
 
+export const DEFAULT_MEDIA_PREFERENCES: MediaPreferences = {
+  ttsVoice: null,
+  autoplayVoice: true,
+};
+
+function mediaFromRaw(raw: unknown): MediaPreferences | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const payload = raw as Record<string, unknown>;
+  const nested =
+    (typeof payload.mediaPreferences === "object" && payload.mediaPreferences !== null
+      ? payload.mediaPreferences
+      : typeof payload.media_preferences === "object" && payload.media_preferences !== null
+        ? payload.media_preferences
+        : typeof payload.media === "object" && payload.media !== null
+          ? payload.media
+          : null) as Record<string, unknown> | null;
+  const record = nested ?? payload;
+  const hasTts = "ttsVoice" in record || "tts_voice" in record;
+  const hasAutoplay = "autoplayVoice" in record || "autoplay_voice" in record;
+  if (!hasTts && !hasAutoplay) return null;
+  const tts = record.ttsVoice ?? record.tts_voice;
+  const autoplay = record.autoplayVoice ?? record.autoplay_voice;
+  return {
+    ttsVoice: typeof tts === "string" && tts !== "" ? tts : null,
+    autoplayVoice: typeof autoplay === "boolean" ? autoplay : DEFAULT_MEDIA_PREFERENCES.autoplayVoice,
+  };
+}
+
 function normalisePreferences(raw: unknown): UserPreferences {
   const candidate = raw as Partial<UserPreferences> | undefined;
   return {
@@ -72,7 +109,10 @@ function normalisePreferences(raw: unknown): UserPreferences {
  * carries `preferences`; also accepts a flat object, so a partial AUTH landing
  * cannot blank the whole shell.
  */
-function normaliseMe(raw: unknown): Me | null {
+function normaliseMe(
+  raw: unknown,
+  fallbackMedia: MediaPreferences = DEFAULT_MEDIA_PREFERENCES,
+): Me | null {
   const payload = raw as { user?: unknown; preferences?: unknown } & Record<string, unknown>;
   const user = (payload.user ?? payload) as
     | (Partial<MeUser> & { preferences?: unknown })
@@ -91,6 +131,11 @@ function normaliseMe(raw: unknown): Me | null {
       needsProfile: user.needsProfile === true,
     },
     preferences: normalisePreferences(payload.preferences ?? user.preferences ?? payload),
+    media:
+      mediaFromRaw(payload) ??
+      mediaFromRaw(user) ??
+      mediaFromRaw((user as Record<string, unknown>).preferences) ??
+      fallbackMedia,
   };
 }
 
@@ -117,6 +162,14 @@ export function useSession() {
       const raw = await request<unknown>("/api/me", { allowUnauthorized: true });
       const next = normaliseMe(raw);
       if (!next) throw new ApiError(500, "unexpected_response", "The server sent an unexpected profile.");
+      // The profile route predates media preferences; the read half is separate.
+      try {
+        const mediaRaw = await request<unknown>("/api/me/media-preferences");
+        const media = mediaFromRaw(mediaRaw);
+        if (media !== null) next.media = media;
+      } catch {
+        // Keep the defaults; chat still works when this route is unavailable.
+      }
       me.value = next;
       status.value = "signed-in";
       applyAccountTheme(next.preferences);
@@ -169,7 +222,7 @@ export function useSession() {
   /** Saves profile and preference fields; answers with the updated profile. */
   async function patch(patchBody: ProfilePatch): Promise<void> {
     const raw = await request<unknown>("/api/me", { method: "PATCH", json: patchBody });
-    const next = normaliseMe(raw);
+    const next = normaliseMe(raw, me.value?.media ?? DEFAULT_MEDIA_PREFERENCES);
     if (next) {
       me.value = next;
       applyAccountTheme(next.preferences);
@@ -189,6 +242,7 @@ export function useSession() {
         themeMode: patchBody.themeMode ?? me.value.preferences.themeMode,
         transcriptMode: patchBody.transcriptMode ?? me.value.preferences.transcriptMode,
       },
+      media: me.value.media,
     };
     applyAccountTheme(me.value.preferences);
   }
@@ -199,6 +253,27 @@ export function useSession() {
     const merged = { ...me.value.preferences, ...next };
     mergePreferences(merged);
     await patch(next);
+  }
+
+  /** Saves a media preference; the local copy is optimistic and rolls back on failure. */
+  async function saveMediaPreferences(next: Partial<MediaPreferences>): Promise<void> {
+    if (!me.value) return;
+    const previous = me.value.media;
+    const merged = { ...previous, ...next };
+    me.value = { ...me.value, media: merged };
+    try {
+      const raw = await request<unknown>("/api/me/media-preferences", {
+        method: "POST",
+        json: next,
+      });
+      const fromServer = mediaFromRaw(raw);
+      if (fromServer !== null && me.value !== null) {
+        me.value = { ...me.value, media: { ...merged, ...fromServer } };
+      }
+    } catch (cause) {
+      if (me.value !== null) me.value = { ...me.value, media: previous };
+      throw cause;
+    }
   }
 
   /** Uploads an avatar (already cropped square by the caller, `FR-5`). */
@@ -264,6 +339,7 @@ export function useSession() {
     signOut,
     patch,
     savePreferences,
+    saveMediaPreferences,
     uploadAvatar,
     completeOnboarding,
     changeHandle,

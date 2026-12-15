@@ -13,6 +13,7 @@ import AppearanceSection from "./settings/AppearanceSection.vue";
 import HandleSection from "./settings/HandleSection.vue";
 import PairingSection from "./settings/PairingSection.vue";
 import ProfileSection from "./settings/ProfileSection.vue";
+import ReadAloudSection from "./settings/ReadAloudSection.vue";
 import SessionsSection from "./settings/SessionsSection.vue";
 import VoiceSection from "./settings/VoiceSection.vue";
 
@@ -66,6 +67,7 @@ async function handleSignOut(): Promise<void> {
         <a href="#handle">Handle</a>
         <a href="#appearance">Appearance</a>
         <a href="#voice">Voice notes</a>
+        <a href="#read-aloud">Read aloud</a>
         <a href="#sessions">Sessions</a>
         <a href="#pairing">Link a device</a>
         <a href="#about">About</a>
@@ -76,6 +78,7 @@ async function handleSignOut(): Promise<void> {
         <HandleSection />
         <AppearanceSection />
         <VoiceSection />
+        <ReadAloudSection />
         <SessionsSection />
         <PairingSection />
 

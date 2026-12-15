@@ -18,8 +18,10 @@ import Icon from "./Icon.vue";
 import MessageActions from "./MessageActions.vue";
 import MessageBody from "./MessageBody.vue";
 import ReactionChip from "./ReactionChip.vue";
+import ReadAloudBar from "./ReadAloudBar.vue";
 import TranscriptView from "./TranscriptView.vue";
 import VoicePlayer from "./VoicePlayer.vue";
+import { startReadAloud } from "./read-aloud";
 import type { ViewerItem } from "./ImageViewer.vue";
 import type { KnownPerson } from "./types";
 import { clockTime } from "./present";
@@ -49,6 +51,7 @@ const isAgent = computed(() => props.author?.kind === "agent");
 const edited = computed(() => props.message.editedAt !== null);
 const canEdit = computed(() => own.value && props.message.body.trim() !== "");
 const canDelete = computed(() => own.value || props.amAdmin);
+const canReadAloud = computed(() => !deleted.value && props.message.body.trim() !== "");
 
 const imageAttachments = computed<Attachment[]>(() =>
   props.message.attachments.filter((attachment) => attachment.kind === "image" || attachment.kind === "gif"),
@@ -287,7 +290,12 @@ async function remove(): Promise<void> {
           </div>
 
           <div v-for="attachment in voiceAttachments" :key="attachment.id" class="voice-wrap">
-            <VoicePlayer :attachment="attachment" :author-name="authorName" />
+            <VoicePlayer
+              :attachment="attachment"
+              :author-name="authorName"
+              :message-id="message.id"
+              :conversation-id="message.conversationId"
+            />
             <TranscriptView :attachment-id="attachment.id" />
           </div>
         </template>
@@ -299,6 +307,12 @@ async function remove(): Promise<void> {
           <span v-if="edited && !deleted" class="bubble__edited">edited</span>
         </div>
       </div>
+
+      <ReadAloudBar
+        v-if="message.body.trim() !== '' && !deleted"
+        :message-id="message.id"
+        :text="message.body"
+      />
 
       <div v-if="message.reactions.length > 0 && !deleted" class="message-row__reactions">
         <ReactionChip
@@ -318,7 +332,9 @@ async function remove(): Promise<void> {
       <MessageActions
         :can-edit="canEdit"
         :can-delete="canDelete"
+        :can-read-aloud="canReadAloud"
         :align="own ? 'end' : 'start'"
+        @read-aloud="startReadAloud(message.id, message.body)"
         @react="chat.toggleReaction(message.id, $event)"
         @more="emit('open-picker', message.id)"
         @edit="startEdit"

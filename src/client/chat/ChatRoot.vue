@@ -20,6 +20,7 @@ import type { ShellApi } from "../layout/shell";
 import { useSession } from "../session";
 import Avatar from "../ui/Avatar.vue";
 import { announce } from "../ui/status";
+import { clearVoiceAutoplay } from "./autoplay";
 import Composer from "./Composer.vue";
 import ConversationDetails from "./ConversationDetails.vue";
 import ConversationHeader from "./ConversationHeader.vue";
@@ -29,6 +30,7 @@ import EmojiPicker from "./EmojiPicker.vue";
 import ImageViewer, { type ViewerItem } from "./ImageViewer.vue";
 import MessageList from "./MessageList.vue";
 import NewGroupDialog from "./NewGroupDialog.vue";
+import { stopReadAloud } from "./read-aloud";
 import SearchOverlay from "./SearchOverlay.vue";
 import ShellBridge from "./ShellBridge.vue";
 import { VIEWER_OPEN } from "./viewer-context";
@@ -249,6 +251,14 @@ watch(
 );
 
 watch(
+  () => route.fullPath,
+  () => {
+    stopReadAloud();
+    clearVoiceAutoplay();
+  },
+);
+
+watch(
   () => chat.listsLoading.value,
   (loading) => {
     if (!loading) void syncRoute();
@@ -270,6 +280,8 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   window.removeEventListener("keydown", onGlobalKeydown);
   profileController?.abort();
+  stopReadAloud();
+  clearVoiceAutoplay();
   stopRealtime();
 });
 </script>

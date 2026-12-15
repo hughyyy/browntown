@@ -5,15 +5,32 @@
  * playback. When the waveform cannot be decoded — Safari's Ogg Opus support is
  * not universal — a plain range input replaces it.
  */
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import type { Attachment } from "../../shared/types";
+import { useSession } from "../session";
+import { announce } from "../ui/status";
 import Icon from "./Icon.vue";
+import { requestVoiceAutoplay, takeVoiceAutoplay, voiceAutoplayRequest } from "./autoplay";
 import { loadWaveform, resumeAudio } from "./media";
 import { claimPlayback, releasePlayback } from "./playback-registry";
 import { durationLabel } from "./present";
+import { stopReadAloud } from "./read-aloud";
 import { setPlaying } from "./transcript-mode";
+import { useChat } from "./store";
 
-const props = defineProps<{ attachment: Attachment; authorName: string }>();
+const props = defineProps<{
+  attachment: Attachment;
+  authorName: string;
+  messageId?: number;
+  conversationId?: number;
+}>();
+
+const chat = useChat();
+const { me, saveMediaPreferences } = useSession();
+
+const autoplayEnabled = computed(() => me.value?.media.autoplayVoice ?? true);
+const autoplaySaving = ref(false);
+let chainBroken = false;
 
 const SPEEDS = [1, 1.5, 2] as const;
 const BAR_COUNT = 56;
@@ -67,7 +84,20 @@ onMounted(() => {
   });
 });
 
+watch(
+  voiceAutoplayRequest,
+  (request) => {
+    if (request === null) return;
+    if (takeVoiceAutoplay(props.conversationId ?? 0, props.attachment.id)) {
+      void startPlayback(true);
+    }
+  },
+);
+
 onBeforeUnmount(() => {
+  if (voiceAutoplayRequest.value?.attachmentId === props.attachment.id) {
+    voiceAutoplayRequest.value = null;
+  }
   const element = audio.value;
   releasePlayback(props.attachment.id, pauseSelf);
   if (element !== null) {
@@ -79,6 +109,21 @@ onBeforeUnmount(() => {
   if (playing.value) setPlaying(props.attachment.id, false);
 });
 
+async function startPlayback(automatic = false): Promise<void> {
+  const element = audio.value;
+  if (element === null) return;
+  error.value = null;
+  if (automatic) chainBroken = false;
+  stopReadAloud();
+  resumeAudio();
+  claimPlayback(props.attachment.id, pauseSelf);
+  try {
+    await element.play();
+  } catch {
+    error.value = "Playback couldn't start.";
+  }
+}
+
 async function togglePlay(): Promise<void> {
   const element = audio.value;
   if (element === null) return;
@@ -87,13 +132,7 @@ async function togglePlay(): Promise<void> {
     element.pause();
     return;
   }
-  resumeAudio();
-  claimPlayback(props.attachment.id, pauseSelf);
-  try {
-    await element.play();
-  } catch {
-    error.value = "Playback couldn't start.";
-  }
+  await startPlayback(false);
 }
 
 function onPlay(): void {
@@ -105,6 +144,65 @@ function onPause(): void {
   if (!playing.value) return;
   playing.value = false;
   setPlaying(props.attachment.id, false);
+  const element = audio.value;
+  if (element !== null) {
+    const atEnd =
+      Number.isFinite(element.duration) &&
+      element.duration > 0 &&
+      element.currentTime >= element.duration - 0.05;
+    if (!atEnd) chainBroken = true;
+  }
+}
+
+function nextVoiceAttachmentId(): number | null {
+  const messageId = props.messageId;
+  const conversationId = props.conversationId;
+  if (messageId === undefined || conversationId === undefined) return null;
+  const list = chat.messages[conversationId] ?? [];
+  const index = list.findIndex((entry) => entry.id === messageId);
+  if (index < 0) return null;
+  const current = list[index];
+  if (current === undefined) return null;
+  const currentVoices = current.attachments.filter((entry) => entry.kind === "voice");
+  const voiceIndex = currentVoices.findIndex((entry) => entry.id === props.attachment.id);
+  if (voiceIndex >= 0 && voiceIndex + 1 < currentVoices.length) {
+    return currentVoices[voiceIndex + 1]?.id ?? null;
+  }
+  for (let cursor = index + 1; cursor < list.length; cursor += 1) {
+    const next = list[cursor];
+    if (next === undefined || next.deletedAt !== null) break;
+    if (next.createdAt - current.createdAt > 5 * 60_000) break;
+    if (next.attachments.some((entry) => entry.kind !== "voice")) break;
+    const nextVoices = next.attachments.filter((entry) => entry.kind === "voice");
+    if (nextVoices.length === 0) break;
+    return nextVoices[0]?.id ?? null;
+  }
+  return null;
+}
+
+function onEnded(): void {
+  playing.value = false;
+  setPlaying(props.attachment.id, false);
+  if (chainBroken || !autoplayEnabled.value) return;
+  const next = nextVoiceAttachmentId();
+  if (next === null || props.conversationId === undefined) return;
+  // The next player takes the handoff without a parent-owned queue.
+  requestVoiceAutoplay(props.conversationId, next);
+}
+
+async function setAutoplay(event: Event): Promise<void> {
+  const target = event.target;
+  if (!(target instanceof HTMLInputElement) || autoplaySaving.value) return;
+  autoplaySaving.value = true;
+  error.value = null;
+  try {
+    await saveMediaPreferences({ autoplayVoice: target.checked });
+    announce(target.checked ? "Voice autoplay on." : "Voice autoplay off.");
+  } catch {
+    error.value = "Autoplay preference couldn't be saved.";
+  } finally {
+    autoplaySaving.value = false;
+  }
 }
 
 function onTimeUpdate(): void {
@@ -136,6 +234,7 @@ function seekTo(ms: number): void {
   } catch {
     return;
   }
+  chainBroken = true;
   currentMs.value = next;
 }
 
@@ -181,7 +280,7 @@ function onWaveKey(event: KeyboardEvent): void {
       preload="metadata"
       @play="onPlay"
       @pause="onPause"
-      @ended="onPause"
+      @ended="onEnded"
       @timeupdate="onTimeUpdate"
       @loadedmetadata="onLoadedMetadata"
       @error="error = 'This voice note couldn\'t be loaded.'"
@@ -243,6 +342,20 @@ function onWaveKey(event: KeyboardEvent): void {
     >
       {{ speed }}×
     </button>
+
+    <label
+      v-if="messageId !== undefined && conversationId !== undefined"
+      class="voice__autoplay"
+      title="Play the next consecutive voice note automatically"
+    >
+      <input
+        type="checkbox"
+        :checked="autoplayEnabled"
+        :disabled="autoplaySaving"
+        @change="setAutoplay"
+      />
+      <span>Autoplay</span>
+    </label>
 
     <p v-if="error" class="voice__error" role="alert">{{ error }}</p>
   </div>
@@ -339,6 +452,20 @@ function onWaveKey(event: KeyboardEvent): void {
 .voice__speed:hover {
   background: var(--surface-2);
   color: var(--text);
+}
+
+.voice__autoplay {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  flex: none;
+  color: var(--text-2);
+  font-size: var(--fs-11);
+  cursor: pointer;
+}
+
+.voice__autoplay input {
+  margin: 0;
 }
 
 .voice__error {

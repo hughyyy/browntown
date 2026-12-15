@@ -28,7 +28,8 @@ export type IconName =
   | "download"
   | "spinner"
   | "transcript"
-  | "clock";
+  | "clock"
+  | "speaker";
 
 const PATHS: Record<IconName, string> = {
   send: "M4 12 20 4l-6 16-3-6-7-2Z",
@@ -56,6 +57,7 @@ const PATHS: Record<IconName, string> = {
   spinner: "M12 3a9 9 0 1 0 9 9",
   transcript: "M5 5h14v10H9l-4 4V5ZM8 9h8M8 12h5",
   clock: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM12 7v5l3 2",
+  speaker: "M4 9h3l4-3v12l-4-3H4zM16 8a5 5 0 0 1 0 8M18.5 5.5a8.5 8.5 0 0 1 0 13",
 };
 
 const props = withDefaults(defineProps<{ name: IconName; size?: number }>(), { size: 20 });

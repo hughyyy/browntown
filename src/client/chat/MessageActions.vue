@@ -10,8 +10,13 @@ import { QUICK_REACTIONS } from "./emoji";
 import Icon from "./Icon.vue";
 
 const props = withDefaults(
-  defineProps<{ canEdit: boolean; canDelete: boolean; align?: "start" | "end" }>(),
-  { align: "start" },
+  defineProps<{
+    canEdit: boolean;
+    canDelete: boolean;
+    canReadAloud?: boolean;
+    align?: "start" | "end";
+  }>(),
+  { align: "start", canReadAloud: false },
 );
 
 const emit = defineEmits<{
@@ -19,6 +24,7 @@ const emit = defineEmits<{
   more: [];
   edit: [];
   delete: [];
+  "read-aloud": [];
 }>();
 
 const quickOpen = ref(false);
@@ -65,6 +71,17 @@ onBeforeUnmount(() => {
     role="group"
     aria-label="Actions for this message"
   >
+    <button
+      v-if="props.canReadAloud"
+      type="button"
+      class="message-actions__button"
+      aria-label="Read aloud"
+      title="Read aloud"
+      @click="emit('read-aloud')"
+    >
+      <Icon name="speaker" :size="16" />
+    </button>
+
     <button
       type="button"
       class="message-actions__button"
