@@ -16,12 +16,12 @@ import type {
   Message,
   MessageId,
   Presence,
-  PublicUser,
   TranscriptionStatus,
 } from "../../shared/types";
 import { ApiError, request } from "../api";
 import { useSession } from "../session";
 import { announce } from "../ui/status";
+import type { DirectoryUser } from "../directory/types";
 import type { DraftAttachment } from "./types";
 import { readAllTranscripts, writeRecord } from "./idb";
 import { sendFrame } from "./realtime";
@@ -128,6 +128,8 @@ function rememberSummaryPeople(summary: ConversationSummary): void {
       avatarUrl: summary.peer.avatarUrl,
     };
     presence[summary.peer.id] ??= summary.peer.presence;
+    // Agents have no presence; the public profile carries the kind.
+    ensurePerson(summary.peer.id);
   }
 }
 
@@ -630,8 +632,16 @@ function setAtBottom(value: boolean): void {
 // --- people ----------------------------------------------------------------
 
 function ensurePerson(userId: number): void {
-  if (userId === 0 || people[userId] !== undefined || peopleRequests.has(userId)) return;
-  const pendingRequest = request<{ user: PublicUser }>(`/api/users/${userId}`)
+  const known = people[userId];
+  // A summary seed has no `kind`; fetch it once so agent messages can be marked.
+  if (
+    userId === 0 ||
+    (known !== undefined && known.kind !== undefined) ||
+    peopleRequests.has(userId)
+  ) {
+    return;
+  }
+  const pendingRequest = request<{ user: DirectoryUser }>(`/api/users/${userId}`)
     .then((payload) => {
       const user = payload.user;
       people[user.id] = {
@@ -639,6 +649,7 @@ function ensurePerson(userId: number): void {
         handle: user.handle,
         displayName: user.displayName,
         avatarUrl: user.avatarUrl,
+        kind: user.kind ?? "person",
       };
       presence[user.id] = user.presence;
     })

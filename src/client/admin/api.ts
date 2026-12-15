@@ -11,10 +11,15 @@ import type {
 } from "../../shared/types";
 import { ApiError, request } from "../api";
 import type {
+  AdminAgent,
   AdminAuditEntry,
   AdminInvite,
   AdminLogEntry,
   AdminUser,
+  AgentDraft,
+  AgentRun,
+  AgentRunStatus,
+  AgentTool,
   CreatedInvite,
   ResetLink,
 } from "./types";
@@ -471,4 +476,127 @@ export async function listLogs(limit = 500): Promise<AdminLogEntry[]> {
 
 export async function exportAdminData(): Promise<unknown> {
   return request<unknown>("/api/admin/export");
+}
+
+// --- agents ---------------------------------------------------------------
+
+const AGENT_TOOL_VALUES: readonly AgentTool[] = [
+  "read_conversation",
+  "search_conversation",
+  "web_search",
+];
+
+const AGENT_RUN_STATUSES: readonly AgentRunStatus[] = ["pending", "running", "done", "failed"];
+
+function isAgentTool(value: unknown): value is AgentTool {
+  return typeof value === "string" && (AGENT_TOOL_VALUES as readonly string[]).includes(value);
+}
+
+function isAgentRunStatus(value: unknown): value is AgentRunStatus {
+  return typeof value === "string" && (AGENT_RUN_STATUSES as readonly string[]).includes(value);
+}
+
+function toAdminAgent(value: unknown): AdminAgent | null {
+  const outer = asRecord(value);
+  if (outer === null) return null;
+  const row = asRecord(outer.agent) ?? outer;
+  const config = asRecord(row.config);
+  const id = asNumber(row.id);
+  const handle = asString(row.handle);
+  if (id === null || handle === null || config === null) return null;
+  if (!isProviderName(config.provider)) return null;
+  const tools = Array.isArray(config.tools) ? config.tools.filter(isAgentTool) : [];
+  return {
+    id,
+    kind: "agent",
+    handle,
+    displayName: asString(row.displayName) ?? handle,
+    avatarUrl: asString(row.avatarUrl),
+    isActive: typeof row.isActive === "boolean" ? row.isActive : true,
+    config: {
+      provider: config.provider,
+      model: asString(config.model) ?? "",
+      systemPrompt: asString(config.systemPrompt) ?? "",
+      contextLimit: asNumber(config.contextLimit) ?? 20,
+      tools,
+      maxToolCalls: asNumber(config.maxToolCalls) ?? 2,
+      timeoutMs: asNumber(config.timeoutMs) ?? 60_000,
+      maxOutputTokens: asNumber(config.maxOutputTokens) ?? 800,
+      isPublic: config.isPublic !== false,
+      enabled: config.enabled !== false,
+      updatedAt: asTime(config.updatedAt),
+    },
+  };
+}
+
+function toAgentRun(value: unknown): AgentRun | null {
+  const row = asRecord(value);
+  if (row === null) return null;
+  const agent = asRecord(row.agent);
+  const conversation = asRecord(row.conversation);
+  const id = asNumber(row.id);
+  const agentId = asNumber(agent?.id);
+  const agentHandle = asString(agent?.handle);
+  const conversationId = asNumber(conversation?.id);
+  if (id === null || agentId === null || agentHandle === null || conversationId === null) {
+    return null;
+  }
+  if (!isAgentRunStatus(row.status)) return null;
+  return {
+    id,
+    agent: { id: agentId, handle: agentHandle },
+    conversation: {
+      id: conversationId,
+      kind: asString(conversation?.kind) ?? "group",
+      name: asString(conversation?.name),
+    },
+    status: row.status,
+    toolCalls: asNumber(row.toolCalls ?? row.tool_calls) ?? 0,
+    inputTokens: asNumber(row.inputTokens ?? row.input_tokens) ?? 0,
+    outputTokens: asNumber(row.outputTokens ?? row.output_tokens) ?? 0,
+    costMicros: asNumber(row.costMicros ?? row.cost_micros) ?? 0,
+    error: asString(row.error),
+    startedAt: asTime(row.startedAt ?? row.started_at) ?? 0,
+    finishedAt: asTime(row.finishedAt ?? row.finished_at),
+  };
+}
+
+export async function listAdminAgents(): Promise<AdminAgent[]> {
+  const raw = await request<unknown>("/api/admin/agents");
+  return unwrapList(raw, ["agents"])
+    .map(toAdminAgent)
+    .filter((agent): agent is AdminAgent => agent !== null);
+}
+
+export async function createAdminAgent(
+  draft: Omit<AgentDraft, "enabled">,
+): Promise<AdminAgent> {
+  const raw = await request<unknown>("/api/admin/agents", { method: "POST", json: draft });
+  const outer = asRecord(raw);
+  const agent = toAdminAgent(outer?.agent ?? raw);
+  if (agent === null) throw new Error("The server's agent response was incomplete.");
+  return agent;
+}
+
+export async function updateAdminAgent(
+  id: number,
+  draft: Omit<AgentDraft, "handle">,
+): Promise<AdminAgent> {
+  const raw = await request<unknown>(`/api/admin/agents/${id}`, { method: "PATCH", json: draft });
+  const outer = asRecord(raw);
+  const agent = toAdminAgent(outer?.agent ?? raw);
+  if (agent === null) throw new Error("The server's agent response was incomplete.");
+  return agent;
+}
+
+export async function deactivateAdminAgent(id: number): Promise<void> {
+  await request<unknown>(`/api/admin/agents/${id}`, { method: "DELETE" });
+}
+
+export async function listAgentRuns(limit = 25): Promise<AgentRun[]> {
+  const params = new URLSearchParams({ limit: String(limit) });
+  const raw = await request<unknown>(`/api/admin/agent-runs?${params.toString()}`);
+  return unwrapList(raw, ["runs", "agentRuns"])
+    .map(toAgentRun)
+    .filter((run): run is AgentRun => run !== null);
 }

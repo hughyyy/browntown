@@ -10,6 +10,7 @@ import { computed, ref } from "vue";
 import { useRouter } from "vue-router";
 import { useShell } from "../layout/shell";
 import { ApiError } from "../api";
+import AgentBadge from "../ui/AgentBadge.vue";
 import Avatar from "../ui/Avatar.vue";
 import { announce } from "../ui/status";
 import AddMembersDialog from "./AddMembersDialog.vue";
@@ -51,7 +52,8 @@ function canRemove(member: ConversationMember): boolean {
 }
 
 function presenceFor(userId: number): "online" | "away" | "offline" | null {
-  // Channels keep no per-member presence; notes to self has no one to show.
+  // Agents have no presence; channels keep no per-member presence.
+  if (chat.personOf(userId)?.kind === "agent") return null;
   if (props.summary.kind === "channel" || props.summary.kind === "self") return null;
   if (props.summary.kind === "dm" && props.summary.peer?.id === userId) {
     return chat.presenceOf(userId, props.summary.peer.presence);
@@ -180,6 +182,7 @@ function onAdded(): void {
         <span class="details__member-text">
           <span class="details__member-name">
             {{ member.displayName }}
+            <AgentBadge v-if="chat.personOf(member.id)?.kind === 'agent'" />
             <span v-if="member.id === chat.meId()" class="details__you">(you)</span>
           </span>
           <span class="details__member-handle">@{{ member.handle }}</span>

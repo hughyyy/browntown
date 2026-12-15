@@ -5,24 +5,25 @@
  * actions are events, stubbed by ChatPage until CHAT-UI wires conversations.
  */
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
-import type { PublicUser } from "../../shared/types";
 import { ApiError, isAbortError, request } from "../api";
 import { useSession } from "../session";
+import AgentBadge from "../ui/AgentBadge.vue";
 import Avatar from "../ui/Avatar.vue";
 import ProfileCard from "./ProfileCard.vue";
+import type { DirectoryUser } from "./types";
 
 const emit = defineEmits<{
-  message: [user: PublicUser];
-  addToGroup: [user: PublicUser];
+  message: [user: DirectoryUser];
+  addToGroup: [user: DirectoryUser];
 }>();
 
 const { signedIn } = useSession();
 
 const query = ref("");
-const results = ref<PublicUser[]>([]);
+const results = ref<DirectoryUser[]>([]);
 const loading = ref(false);
 const error = ref<string | null>(null);
-const selected = ref<PublicUser | null>(null);
+const selected = ref<DirectoryUser | null>(null);
 
 let timer = 0;
 let inFlight: AbortController | null = null;
@@ -38,7 +39,7 @@ async function search(term: string): Promise<void> {
   loading.value = true;
   error.value = null;
   try {
-    const payload = await request<{ users: PublicUser[] }>(
+    const payload = await request<{ users: DirectoryUser[] }>(
       `/api/users?q=${encodeURIComponent(term)}`,
       { signal: own.signal },
     );
@@ -55,6 +56,27 @@ async function search(term: string): Promise<void> {
   } finally {
     if (!own.signal.aborted) loading.value = false;
   }
+}
+
+function onProfileMessage(user: DirectoryUser): void {
+  selected.value = null;
+  emit("message", user);
+}
+
+function onProfileAddToGroup(user: DirectoryUser): void {
+  selected.value = null;
+  emit("addToGroup", user);
+}
+
+function resultSummary(): string {
+  const total = results.value.length;
+  const agents = results.value.filter((person) => person.kind === "agent").length;
+  const people = total - agents;
+  const personWord = people === 1 ? "person" : "people";
+  const agentWord = agents === 1 ? "agent" : "agents";
+  if (agents === 0) return `${people} ${personWord}`;
+  if (people === 0) return `${agents} ${agentWord}`;
+  return `${people} ${personWord} · ${agents} ${agentWord}`;
 }
 
 function scheduleSearch(): void {
@@ -103,15 +125,22 @@ onBeforeUnmount(() => {
       <span v-if="loading">Searching…</span>
       <span v-else-if="error">{{ error }}</span>
       <span v-else-if="results.length === 0">No one matches “{{ query }}”.</span>
-      <span v-else>{{ results.length }} {{ results.length === 1 ? "person" : "people" }}</span>
+      <span v-else>{{ resultSummary() }}</span>
     </p>
 
     <ul v-if="results.length > 0" class="directory__list">
       <li v-for="person in results" :key="person.id">
         <button type="button" class="directory__person" @click="selected = person">
-          <Avatar :url="person.avatarUrl" :name="person.displayName" :presence="person.presence" />
+          <Avatar
+            :url="person.avatarUrl"
+            :name="person.displayName"
+            :presence="person.kind === 'agent' ? null : person.presence"
+          />
           <span class="directory__text">
-            <span class="directory__name">{{ person.displayName }}</span>
+            <span class="directory__line">
+              <span class="directory__name">{{ person.displayName }}</span>
+              <AgentBadge v-if="person.kind === 'agent'" />
+            </span>
             <span class="directory__handle">@{{ person.handle }}</span>
           </span>
         </button>
@@ -122,8 +151,8 @@ onBeforeUnmount(() => {
       v-if="selected"
       :user="selected"
       @close="selected = null"
-      @message="emit('message', $event)"
-      @add-to-group="emit('addToGroup', $event)"
+      @message="onProfileMessage"
+      @add-to-group="onProfileAddToGroup"
     />
   </section>
 </template>
@@ -183,10 +212,18 @@ onBeforeUnmount(() => {
   min-width: 0;
 }
 
+.directory__line {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+}
+
 .directory__name {
+  min-width: 0;
+  overflow: hidden;
   font-size: var(--fs-14);
   font-weight: var(--fw-500);
-  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }

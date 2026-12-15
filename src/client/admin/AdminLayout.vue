@@ -1,16 +1,15 @@
 <script setup lang="ts">
 /**
- * The admin console shell (`FR-52a`, `D-44`): a left nav for Providers and
- * Functions now, with the remaining FR-52 areas reserved as disabled entries
- * until their screens land. The router guard has already established that the
- * signed-in account is an admin.
+ * The admin console shell (`FR-52a`, `D-44`): the working FR-52 screens, with
+ * the remaining areas reserved as disabled entries until they land. The router
+ * guard has already established that the signed-in account is an admin.
  */
 import { RouterLink, RouterView } from "vue-router";
 import { useSession } from "../session";
 
 const { me } = useSession();
 
-const LATER = ["Agents", "Usage"] as const;
+const LATER = ["Usage"] as const;
 </script>
 
 <template>
@@ -31,6 +30,7 @@ const LATER = ["Agents", "Usage"] as const;
 
     <div class="admin__layout">
       <nav class="admin__nav" aria-label="Admin sections">
+        <RouterLink class="admin__nav-link" to="/admin/agents">Agents</RouterLink>
         <RouterLink class="admin__nav-link" to="/admin/providers">Providers</RouterLink>
         <RouterLink class="admin__nav-link" to="/admin/functions">Functions</RouterLink>
         <RouterLink class="admin__nav-link" to="/admin/users">Users</RouterLink>

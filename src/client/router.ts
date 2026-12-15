@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from "vue-router";
 import { onUnauthorized } from "./api";
 import AdminForbiddenPage from "./admin/AdminForbiddenPage.vue";
+import AdminAgentsPage from "./admin/AdminAgentsPage.vue";
 import AdminAuditPage from "./admin/AdminAuditPage.vue";
 import AdminExportPage from "./admin/AdminExportPage.vue";
 import AdminFunctionsPage from "./admin/AdminFunctionsPage.vue";
@@ -49,6 +50,7 @@ export const router = createRouter({
       meta: { requiresAuth: true, requiresAdmin: true },
       children: [
         { path: "", redirect: { name: "admin-providers" } },
+        { path: "agents", name: "admin-agents", component: AdminAgentsPage },
         { path: "providers", name: "admin-providers", component: AdminProvidersPage },
         { path: "functions", name: "admin-functions", component: AdminFunctionsPage },
         { path: "users", name: "admin-users", component: AdminUsersPage },

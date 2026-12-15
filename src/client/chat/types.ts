@@ -5,6 +5,7 @@
  * transcription state (WS frames stay the shared `Message`), an optimistic
  * message, and the transcript state the renderer reads.
  */
+import type { AccountKind } from "../directory/types";
 import type {
   Attachment,
   AttachmentKind,
@@ -140,6 +141,8 @@ export interface KnownPerson {
   handle: string;
   displayName: string;
   avatarUrl: string | null;
+  /** Missing until `/api/users/:id` answers; a summary seed does not carry it. */
+  kind?: AccountKind;
 }
 
 export type ConnectionState = "connecting" | "open" | "reconnecting" | "offline";

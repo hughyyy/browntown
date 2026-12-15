@@ -8,6 +8,7 @@
  * channels hide behind a device-local switch.
  */
 import { computed, ref } from "vue";
+import AgentBadge from "../ui/AgentBadge.vue";
 import Avatar from "../ui/Avatar.vue";
 import { useSession } from "../session";
 import { announce } from "../ui/status";
@@ -67,8 +68,12 @@ function open(summary: ConversationSummary): void {
   if (summary.isArchived) announce(`${conversationTitle(summary, meId())} is read-only.`);
 }
 
+function rowIsAgent(summary: ConversationSummary): boolean {
+  return summary.peer !== null && chat.personOf(summary.peer.id)?.kind === "agent";
+}
+
 function rowPresence(summary: ConversationSummary): "online" | "away" | "offline" | null {
-  if (summary.kind !== "dm" || summary.peer === null) return null;
+  if (summary.kind !== "dm" || summary.peer === null || rowIsAgent(summary)) return null;
   return presenceOf(summary.peer.id, summary.peer.presence);
 }
 
@@ -156,6 +161,7 @@ function unreadLabel(summary: ConversationSummary): string {
           <span class="convs__text">
             <span class="convs__line">
               <span class="convs__name">{{ conversationTitle(summary, meId()) }}</span>
+              <AgentBadge v-if="rowIsAgent(summary)" />
               <span class="convs__time">{{ rowTime(summary) }}</span>
             </span>
             <span class="convs__line">
@@ -192,6 +198,7 @@ function unreadLabel(summary: ConversationSummary): string {
             <span class="convs__text">
               <span class="convs__line">
                 <span class="convs__name">{{ conversationTitle(summary, meId()) }}</span>
+              <AgentBadge v-if="rowIsAgent(summary)" />
                 <span class="convs__hint">Open</span>
               </span>
               <span class="convs__line">

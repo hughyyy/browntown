@@ -8,6 +8,7 @@
 import { computed, nextTick, ref } from "vue";
 import type { Attachment, Reaction, UserId } from "../../shared/types";
 import type { MessageView } from "./types";
+import AgentBadge from "../ui/AgentBadge.vue";
 import Avatar from "../ui/Avatar.vue";
 import { absoluteTime } from "../ui/format";
 import { announce } from "../ui/status";
@@ -44,6 +45,7 @@ const chat = useChat();
 const own = computed(() => props.message.authorId === props.meId);
 const deleted = computed(() => props.message.deletedAt !== null);
 const authorName = computed(() => props.author?.displayName ?? "Someone");
+const isAgent = computed(() => props.author?.kind === "agent");
 const edited = computed(() => props.message.editedAt !== null);
 const canEdit = computed(() => own.value && props.message.body.trim() !== "");
 const canDelete = computed(() => own.value || props.amAdmin);
@@ -215,7 +217,13 @@ async function remove(): Promise<void> {
     </span>
 
     <div class="message-row__body">
-      <p v-if="showName && !grouped && !own" class="message-row__author">{{ authorName }}</p>
+      <p
+        v-if="(showName || isAgent) && !grouped && !own"
+        class="message-row__author"
+      >
+        {{ authorName }}
+        <AgentBadge v-if="isAgent" label="AGENT" />
+      </p>
 
       <div class="bubble" :class="{ 'bubble--own': own, 'bubble--deleted': deleted }">
         <p v-if="deleted" class="bubble__tombstone">
@@ -380,6 +388,9 @@ async function remove(): Promise<void> {
 }
 
 .message-row__author {
+  display: flex;
+  gap: 6px;
+  align-items: center;
   margin: 0 0 2px 10px;
   font-size: var(--fs-12);
   font-weight: var(--fw-600);

@@ -4,6 +4,7 @@
  * lists, normalised from the admin endpoints so a missing optional field cannot
  * blank a screen.
  */
+import type { ProviderName } from "../../shared/types";
 
 export interface AdminUser {
   id: number;
@@ -53,4 +54,65 @@ export interface AdminLogEntry {
   message: string;
   /** The original line/object, shown verbatim if it has no known fields. */
   raw: string;
+}
+
+/** The three tools an agent configuration may enable. */
+export type AgentTool = "read_conversation" | "search_conversation" | "web_search";
+
+export interface AgentConfigView {
+  provider: ProviderName;
+  model: string;
+  systemPrompt: string;
+  contextLimit: number;
+  tools: AgentTool[];
+  maxToolCalls: number;
+  timeoutMs: number;
+  maxOutputTokens: number;
+  isPublic: boolean;
+  enabled: boolean;
+  updatedAt: number | null;
+}
+
+/** One agent exactly as `GET /api/admin/agents` describes it. */
+export interface AdminAgent {
+  id: number;
+  kind: "agent";
+  handle: string;
+  displayName: string;
+  avatarUrl: string | null;
+  isActive: boolean;
+  config: AgentConfigView;
+}
+
+/** What the create/edit dialog submits; handle is immutable after creation. */
+export interface AgentDraft {
+  handle: string;
+  displayName: string;
+  provider: ProviderName;
+  model: string;
+  systemPrompt: string;
+  contextLimit: number;
+  tools: AgentTool[];
+  maxToolCalls: number;
+  timeoutMs: number;
+  maxOutputTokens: number;
+  isPublic: boolean;
+  enabled: boolean;
+}
+
+export type AgentRunStatus = "pending" | "running" | "done" | "failed";
+
+/** `GET /api/admin/agent-runs` gives the console this view. */
+export interface AgentRun {
+  id: number;
+  agent: { id: number; handle: string };
+  conversation: { id: number; kind: string; name: string | null };
+  status: AgentRunStatus;
+  toolCalls: number;
+  inputTokens: number;
+  outputTokens: number;
+  costMicros: number;
+  error: string | null;
+  startedAt: number;
+  finishedAt: number | null;
 }

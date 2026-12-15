@@ -11,10 +11,10 @@
  */
 import { computed, onBeforeUnmount, onMounted, provide, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
-import type { PublicUser } from "../../shared/types";
 import { request } from "../api";
 import DirectoryPanel from "../directory/DirectoryPanel.vue";
 import ProfileCard from "../directory/ProfileCard.vue";
+import type { DirectoryUser } from "../directory/types";
 import AppShell from "../layout/AppShell.vue";
 import type { ShellApi } from "../layout/shell";
 import { useSession } from "../session";
@@ -58,7 +58,7 @@ const searchOpen = ref(false);
 const viewer = ref<{ items: ViewerItem[]; index: number } | null>(null);
 const reactionTarget = ref<number | null>(null);
 const groupDialog = ref<{ prefill: number[] } | null>(null);
-const profileUser = ref<PublicUser | null>(null);
+const profileUser = ref<DirectoryUser | null>(null);
 
 provide(
   VIEWER_OPEN,
@@ -149,7 +149,7 @@ function onOpen(id: number): void {
   void openById(id, "push");
 }
 
-async function openDm(user: PublicUser): Promise<void> {
+async function openDm(user: DirectoryUser): Promise<void> {
   try {
     const summary = await chat.openDm(user.id);
     await openById(summary.id, "push");
@@ -158,7 +158,7 @@ async function openDm(user: PublicUser): Promise<void> {
   }
 }
 
-function onDirectoryMessage(user: PublicUser): void {
+function onDirectoryMessage(user: DirectoryUser): void {
   if (user.id === chat.meId()) {
     announce("That's you.");
     return;
@@ -166,16 +166,16 @@ function onDirectoryMessage(user: PublicUser): void {
   void openDm(user);
 }
 
-function onAddToGroup(user: PublicUser): void {
+function onAddToGroup(user: DirectoryUser): void {
   groupDialog.value = { prefill: [user.id] };
 }
 
-function onProfileMessage(user: PublicUser): void {
+function onProfileMessage(user: DirectoryUser): void {
   profileUser.value = null;
   void openDm(user);
 }
 
-function onProfileAddToGroup(user: PublicUser): void {
+function onProfileAddToGroup(user: DirectoryUser): void {
   profileUser.value = null;
   groupDialog.value = { prefill: [user.id] };
 }
@@ -192,7 +192,7 @@ async function openProfile(userId: number): Promise<void> {
   const own = new AbortController();
   profileController = own;
   try {
-    const answer = await request<{ user: PublicUser }>(`/api/users/${userId}`, {
+    const answer = await request<{ user: DirectoryUser }>(`/api/users/${userId}`, {
       signal: own.signal,
     });
     profileUser.value = answer.user;

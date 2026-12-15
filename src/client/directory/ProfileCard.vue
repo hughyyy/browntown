@@ -7,18 +7,22 @@
  * "Message" and "Add to group" are events: CHAT-UI owns the conversation
  * surface and replaces the handlers ChatPage passes today.
  */
-import { onMounted, ref } from "vue";
-import type { Presence, PublicUser } from "../../shared/types";
+import { computed, onMounted, ref } from "vue";
+import type { Presence } from "../../shared/types";
+import AgentBadge from "../ui/AgentBadge.vue";
 import Avatar from "../ui/Avatar.vue";
 import { relativeTime } from "../ui/format";
+import type { DirectoryUser } from "./types";
 
-defineProps<{ user: PublicUser }>();
+const props = defineProps<{ user: DirectoryUser }>();
 
 const emit = defineEmits<{
   close: [];
-  message: [user: PublicUser];
-  addToGroup: [user: PublicUser];
+  message: [user: DirectoryUser];
+  addToGroup: [user: DirectoryUser];
 }>();
+
+const agent = computed(() => props.user.kind === "agent");
 
 const dialog = ref<HTMLDialogElement | null>(null);
 
@@ -49,12 +53,20 @@ function onBackdrop(event: MouseEvent): void {
     @click="onBackdrop"
   >
     <div class="profile-card__body">
-      <Avatar :url="user.avatarUrl" :name="user.displayName" :size="64" :presence="user.presence" />
+      <Avatar
+        :url="user.avatarUrl"
+        :name="user.displayName"
+        :size="64"
+        :presence="agent ? null : user.presence"
+      />
 
-      <h2 id="profile-card-name" class="profile-card__name">{{ user.displayName }}</h2>
+      <h2 id="profile-card-name" class="profile-card__name">
+        {{ user.displayName }}
+        <AgentBadge v-if="agent" />
+      </h2>
       <p class="profile-card__handle">@{{ user.handle }}</p>
 
-      <p class="profile-card__presence">
+      <p v-if="!agent" class="profile-card__presence">
         {{ PRESENCE_LABELS[user.presence] }}
         <span v-if="user.presence === 'offline' && user.lastSeenAt" class="muted">
           · last seen {{ relativeTime(user.lastSeenAt) }}
@@ -99,6 +111,9 @@ function onBackdrop(event: MouseEvent): void {
 }
 
 .profile-card__name {
+  display: flex;
+  gap: 8px;
+  align-items: center;
   margin-top: 8px;
   font-size: var(--fs-20);
 }

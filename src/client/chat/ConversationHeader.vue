@@ -7,6 +7,7 @@
 import { computed } from "vue";
 import type { Presence } from "../../shared/types";
 import { useShell } from "../layout/shell";
+import AgentBadge from "../ui/AgentBadge.vue";
 import Avatar from "../ui/Avatar.vue";
 import Icon from "./Icon.vue";
 import { conversationAvatar, conversationTitle } from "./present";
@@ -23,8 +24,17 @@ const asideOpen = computed(() => shell?.asideOpen.value ?? true);
 
 const title = computed(() => conversationTitle(props.summary, chat.meId()));
 
+const peerIsAgent = computed(
+  () =>
+    props.summary.kind === "dm" &&
+    props.summary.peer !== null &&
+    chat.personOf(props.summary.peer.id)?.kind === "agent",
+);
+
 const peerPresence = computed<Presence | null>(() => {
-  if (props.summary.kind !== "dm" || props.summary.peer === null) return null;
+  if (props.summary.kind !== "dm" || props.summary.peer === null || peerIsAgent.value) {
+    return null;
+  }
   return chat.presenceOf(props.summary.peer.id, props.summary.peer.presence);
 });
 
@@ -48,9 +58,13 @@ const memberWord = computed(() => (memberCount.value === 1 ? "member" : "members
     />
 
     <div class="thread-head__text">
-      <h2 id="thread-title" class="thread-head__name">{{ title }}</h2>
+      <h2 id="thread-title" class="thread-head__name">
+        {{ title }}
+        <AgentBadge v-if="peerIsAgent" />
+      </h2>
       <p class="thread-head__meta">
-        <template v-if="peerPresence !== null">{{ PRESENCE_TEXT[peerPresence] }}</template>
+        <template v-if="peerIsAgent">Agent</template>
+        <template v-else-if="peerPresence !== null">{{ PRESENCE_TEXT[peerPresence] }}</template>
         <template v-else>{{ memberCount }} {{ memberWord }}</template>
         <span v-if="summary.kind === 'channel'" class="thread-head__dot" aria-hidden="true">·</span>
         <span v-if="summary.kind === 'channel'" class="thread-head__policy">{{
