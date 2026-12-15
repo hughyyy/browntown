@@ -9,6 +9,7 @@
  * | plugins/gifs.ts         | /api   |
  * | plugins/media.ts        | /      |
  * | plugins/realtime.ts     | /      |
+ * | plugins/tts.ts          | /api   |
  * | health/routes.ts        | /      |
  *
  * A plugin's own header lists the routes it will declare below its prefix.
@@ -37,6 +38,7 @@ import conversationsPlugin from "./plugins/conversations.js";
 import gifsPlugin from "./plugins/gifs.js";
 import mediaPlugin from "./plugins/media.js";
 import realtimePlugin from "./plugins/realtime.js";
+import ttsPlugin from "./plugins/tts.js";
 import type { Hub } from "./realtime/hub.js";
 
 /** `dist/client`, resolved the same from `src/server` and `dist/server`. */
@@ -156,6 +158,7 @@ export async function buildApp(config: AppConfig, deps: AppDeps): Promise<Fastif
   await app.register(authPlugin, { prefix: "/api" });
   await app.register(conversationsPlugin, { prefix: "/api" });
   await app.register(gifsPlugin, { prefix: "/api" });
+  await app.register(ttsPlugin, { prefix: "/api" });
   await app.register(mediaPlugin);
   await app.register(realtimePlugin);
 
