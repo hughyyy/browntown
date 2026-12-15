@@ -19,6 +19,7 @@ import type {
   Reaction,
   TranscriptionStatus,
 } from "../../shared/types.js";
+import { enqueueAgentRuns } from "../agents/queue.js";
 import type { ConversationService } from "../conversations/service.js";
 import type { Db, SqlValue } from "../db.js";
 import { AppError } from "../errors.js";
@@ -313,17 +314,22 @@ export function createMessageService(options: MessageServiceOptions): MessageSer
   }
 
   /** handle → active user id; unknown and deactivated handles are absent. */
-  function resolveMentions(matches: MentionMatch[]): Map<string, number> {
+  interface ResolvedMention {
+    id: number;
+    kind: string;
+  }
+
+  function resolveMentions(matches: MentionMatch[]): Map<string, ResolvedMention> {
     const handles = [...new Set(matches.map((match) => match.handle))];
     if (handles.length === 0) return new Map();
     const ph = placeholders(handles.length);
     return new Map(
       db
-        .all<{ id: number; handle: string }>(
-          `SELECT id, handle FROM users WHERE handle IN (${ph}) AND is_active = 1`,
+        .all<{ id: number; handle: string; kind: string }>(
+          `SELECT id, handle, kind FROM users WHERE handle IN (${ph}) AND is_active = 1`,
           ...handles,
         )
-        .map((row) => [row.handle, row.id]),
+        .map((row) => [row.handle, { id: row.id, kind: row.kind }]),
     );
   }
 
@@ -331,17 +337,17 @@ export function createMessageService(options: MessageServiceOptions): MessageSer
   function insertMentionSpans(
     messageId: number,
     matches: MentionMatch[],
-    resolved: Map<string, number>,
+    resolved: Map<string, ResolvedMention>,
   ): void {
     for (const match of matches) {
-      const userId = resolved.get(match.handle);
-      if (userId === undefined) continue;
+      const user = resolved.get(match.handle);
+      if (user === undefined) continue;
       db.run(
         `INSERT OR IGNORE INTO message_mention_spans
            (message_id, user_id, start, length)
          VALUES (?, ?, ?, ?)`,
         messageId,
-        userId,
+        user.id,
         match.start,
         match.length,
       );
@@ -452,17 +458,22 @@ export function createMessageService(options: MessageServiceOptions): MessageSer
         db.run(`INSERT INTO messages_fts (body, message_id) VALUES (?, ?)`, body, id);
         const matches = parseMentions(body);
         const resolved = resolveMentions(matches);
-        const candidates = [...new Set(resolved.values())];
+        const resolvedUsers = [
+          ...new Map([...resolved.values()].map((user) => [user.id, user])).values(),
+        ];
+        const candidates = resolvedUsers.map((user) => user.id);
         if (conversation.kind === "channel") {
           // A mention in a channel is a product signal to the person: give them
           // the membership row (unread starts at the mention) if they had none.
-          for (const userId of candidates) {
+          // Agents are provisioned by admins, so a mention never adds one.
+          for (const user of resolvedUsers) {
+            if (user.kind !== "person") continue;
             db.run(
               `INSERT OR IGNORE INTO conversation_members
                  (conversation_id, user_id, role, joined_at, last_read_message_id)
                VALUES (?, ?, 'member', ?, ?)`,
               conversationId,
-              userId,
+              user.id,
               createdAt,
               priorMax,
             );
@@ -470,6 +481,15 @@ export function createMessageService(options: MessageServiceOptions): MessageSer
         }
         insertMentionRows(id, conversationId, authorId, candidates);
         insertMentionSpans(id, matches, resolved);
+        // One pending run per eligible agent; the queue insert commits with the
+        // message, and a reply authored by an agent can never enqueue another.
+        enqueueAgentRuns(db, {
+          messageId: id,
+          conversationId,
+          authorId,
+          mentionedUserIds: candidates,
+          at: createdAt,
+        });
       }
       return id;
     });
@@ -508,7 +528,8 @@ export function createMessageService(options: MessageServiceOptions): MessageSer
       db.run(`DELETE FROM message_mention_spans WHERE message_id = ?`, messageId);
       const matches = parseMentions(body);
       const resolved = resolveMentions(matches);
-      insertMentionRows(messageId, row.conversation_id, authorId, [...new Set(resolved.values())]);
+      const candidates = [...new Set([...resolved.values()].map((user) => user.id))];
+      insertMentionRows(messageId, row.conversation_id, authorId, candidates);
       insertMentionSpans(messageId, matches, resolved);
     });
 

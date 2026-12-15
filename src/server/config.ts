@@ -46,6 +46,9 @@ const envSchema = z
       z.string().regex(/^[0-9a-fA-F]{64}$/, "must be 64 hex characters (32 bytes)"),
     ),
     GIT_SHA: optional(z.string().min(1)),
+    // Aggregate daily agent spend cap in micro-dollars (`D-47`); runs are
+    // refused once the UTC day's sum reaches it.
+    AGENT_DAILY_BUDGET_MICROS: z.coerce.number().int().nonnegative().default(5_000_000),
   })
   .superRefine((env, ctx) => {
     if (env.NODE_ENV === "production" && !env.SESSION_SECRET) {
@@ -72,6 +75,8 @@ export type AppConfig = {
   klipyApiKey: string | null;
   /** AES-256 key for `providers/crypto.ts`; null until the operator sets it. */
   tokenEncKey: string | null;
+  /** Daily agent-spend cap in micro-dollars (`D-47`, default 5 USD). */
+  agentDailyBudgetMicros: number;
   /** `GIT_SHA` (12 chars) when set, otherwise the package version. */
   version: string;
 };
@@ -108,6 +113,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     logLevel: parsedEnv.LOG_LEVEL,
     klipyApiKey: parsedEnv.KLIPY_API_KEY ?? null,
     tokenEncKey: parsedEnv.TOKEN_ENC_KEY ?? null,
+    agentDailyBudgetMicros: parsedEnv.AGENT_DAILY_BUDGET_MICROS,
     version,
   };
 }

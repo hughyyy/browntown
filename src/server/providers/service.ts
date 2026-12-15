@@ -93,6 +93,8 @@ interface FunctionRow {
 
 export interface ProviderService {
   listProviders(): ProviderStatus[];
+  /** Plaintext token for a provider request, or null; never returned by a route. */
+  readToken(provider: ProviderName): string | null;
   setProviderToken(provider: ProviderName, token: string): ProviderStatus;
   /** True when a row was removed. */
   removeProviderToken(provider: ProviderName): boolean;
@@ -119,6 +121,19 @@ export function createProviderService(
   }
 
   return {
+    readToken(provider: ProviderName): string | null {
+      const row = db.get<ProviderRow>(
+        `SELECT * FROM provider_settings WHERE provider = ?`,
+        provider,
+      );
+      if (row === undefined) return null;
+      try {
+        return createTokenCipher(options.tokenKey).decrypt(row.token_ciphertext);
+      } catch {
+        return null;
+      }
+    },
+
     listProviders(): ProviderStatus[] {
       const rows = db.all<ProviderRow>(`SELECT * FROM provider_settings`);
       const byName = new Map(rows.map((row) => [row.provider, row]));
