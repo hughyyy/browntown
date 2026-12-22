@@ -33,6 +33,7 @@ const LATER = ["Usage"] as const;
         <RouterLink class="admin__nav-link" to="/admin/agents">Agents</RouterLink>
         <RouterLink class="admin__nav-link" to="/admin/providers">Providers</RouterLink>
         <RouterLink class="admin__nav-link" to="/admin/functions">Functions</RouterLink>
+        <RouterLink class="admin__nav-link" to="/admin/governance">Governance</RouterLink>
         <RouterLink class="admin__nav-link" to="/admin/users">Users</RouterLink>
         <RouterLink class="admin__nav-link" to="/admin/invites">Invites</RouterLink>
         <RouterLink class="admin__nav-link" to="/admin/audit">Audit</RouterLink>

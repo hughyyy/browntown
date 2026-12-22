@@ -5,6 +5,7 @@ import AdminAgentsPage from "./admin/AdminAgentsPage.vue";
 import AdminAuditPage from "./admin/AdminAuditPage.vue";
 import AdminExportPage from "./admin/AdminExportPage.vue";
 import AdminFunctionsPage from "./admin/AdminFunctionsPage.vue";
+import AdminGovernancePage from "./admin/AdminGovernancePage.vue";
 import AdminInvitesPage from "./admin/AdminInvitesPage.vue";
 import AdminLayout from "./admin/AdminLayout.vue";
 import AdminLogsPage from "./admin/AdminLogsPage.vue";
@@ -53,6 +54,7 @@ export const router = createRouter({
         { path: "agents", name: "admin-agents", component: AdminAgentsPage },
         { path: "providers", name: "admin-providers", component: AdminProvidersPage },
         { path: "functions", name: "admin-functions", component: AdminFunctionsPage },
+        { path: "governance", name: "admin-governance", component: AdminGovernancePage },
         { path: "users", name: "admin-users", component: AdminUsersPage },
         { path: "invites", name: "admin-invites", component: AdminInvitesPage },
         { path: "audit", name: "admin-audit", component: AdminAuditPage },

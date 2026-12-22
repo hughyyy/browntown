@@ -600,3 +600,35 @@ export async function listAgentRuns(limit = 25): Promise<AgentRun[]> {
     .map(toAgentRun)
     .filter((run): run is AgentRun => run !== null);
 }
+
+// --- governance settings ---------------------------------------------------
+
+function toGovernanceSettings(raw: unknown): Record<string, number> {
+  const outer = asRecord(raw);
+  const source = asRecord(outer?.settings ?? raw);
+  if (source === null) {
+    throw new Error("The server's governance settings response was incomplete.");
+  }
+  const settings: Record<string, number> = {};
+  for (const [key, value] of Object.entries(source)) {
+    const amount = asNumber(value);
+    if (amount !== null) settings[key] = amount;
+  }
+  return settings;
+}
+
+export async function getGovernanceSettings(): Promise<Record<string, number>> {
+  const raw = await request<unknown>("/api/admin/governance/settings");
+  return toGovernanceSettings(raw);
+}
+
+export async function updateGovernanceSetting(
+  key: string,
+  value: number,
+): Promise<Record<string, number>> {
+  const raw = await request<unknown>("/api/admin/governance/settings", {
+    method: "PATCH",
+    json: { key, value },
+  });
+  return toGovernanceSettings(raw);
+}
