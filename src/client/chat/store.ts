@@ -29,6 +29,7 @@ import {
   refreshPinsIfLoaded,
   resetGovernance,
 } from "./governance";
+import { handleMiniAppSessionUpdated, resetMiniAppsState } from "../miniapps/store";
 import { sendFrame } from "./realtime";
 import type {
   AttachmentTranscription,
@@ -843,6 +844,10 @@ function applyFrame(frame: ServerFrame): void {
       void handlePollUpdated(frame.conversationId, frame.pollId, frame.action);
       break;
     }
+    case "miniapp.session.updated": {
+      handleMiniAppSessionUpdated(frame);
+      break;
+    }
     case "transcription.updated": {
       const previous = transcripts[frame.attachmentId];
       const next: TranscriptState = {
@@ -1023,6 +1028,7 @@ function resetState(): void {
   reactionBusy.clear();
   liveTranscriptIds.clear();
   resetGovernance();
+  resetMiniAppsState();
   lastTypingSentAt = 0;
   initialised = false;
 }
