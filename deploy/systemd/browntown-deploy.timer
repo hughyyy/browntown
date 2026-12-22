@@ -1,0 +1,11 @@
+[Unit]
+Description=Deploy BrownTown from main every two minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=2min
+AccuracySec=30s
+Unit=browntown-deploy.service
+
+[Install]
+WantedBy=timers.target

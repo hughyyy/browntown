@@ -1,0 +1,11 @@
+[Unit]
+Description=BrownTown deploy from GitHub main
+Documentation=https://github.com/hughyyy/browntown
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/browntown/bin/deploy-from-main.sh
+TimeoutStartSec=900
+Nice=10
