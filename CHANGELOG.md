@@ -7,6 +7,13 @@ Versions follow semver once something is deployed.
 
 ### Added
 
+- 2026-12-22 — Extension/plugin architecture decided (`docs/11-extensions.md`, `D-68`,
+  `FR-75`…`FR-78`, `NFR-21`): features ship as admin-toggleable extensions with declared
+  dependencies; disabling warns when others depend on it. `AGENTS.md` updated to require it.
+- 2026-12-22 — Mini-app framework upgrades for multi-player games (`D-67`, migration 012):
+  action log, private state, `maxPayout` with minting, session strip, built-in loader; trial
+  games roulette, liar's dice and slots specified (`FR-72`…`FR-74`).
+
 - 2026-12-22 — Mini-app framework fully specified (`docs/09-miniapps.md`, `FR-64`…`FR-71`,
   `D-66`), builder guide `miniapps/README.md` with a starter bundle, `HANDOVER.md`, and
   README/AGENTS/CONTEXT refreshed for the deployed system.

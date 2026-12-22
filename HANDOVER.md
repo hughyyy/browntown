@@ -40,6 +40,7 @@ framework for friend-built mini-apps.
 | Provider registry (encrypted tokens), functions map | `src/server/providers/`, `plugins/auth.ts` admin routes |
 | TTS (read-aloud) | `src/server/tts/`, `plugins/tts.ts` |
 | Governance (tokens ledger, polls, surfaces, actions) | `src/server/tokens/`, `polls/`, `surfaces/`, `actions/`, matching plugins |
+| Extensions (decided architecture) | `docs/11-extensions.md` — not implemented yet; registry/loader to be built |
 | Observability events + log buffer | `src/server/observability/`, `plugins/observability.ts`, `plugins/client-events.ts`, `admin/log-buffer.ts` |
 | Admin API | `src/server/admin/`, `plugins/auth.ts`, `plugins/conversations.ts`, tokens/actions plugins |
 | Client (Vue 3 + Vite) | `src/client/` — `chat/`, `admin/`, `layout/`, `theme/`, `pages/`, `api.ts`, `session.ts` |
@@ -113,7 +114,11 @@ stored encrypted under `TOKEN_ENC_KEY` and edited in Admin → Providers; the fu
    abandoned sessions, admin API; (c) client — launcher, session card, sandboxed iframe
    host + bridge, session panel; (d) console Mini-apps page; (e) `_template` wired to the
    real host + `_dev` harness + a reference coin-duel built-in.
-2. Smaller known gaps: Web Push (v2), group-avatar upload in the UI (routes exist), admin
+2. **Extension registry** (`docs/11-extensions.md`, `D-68`, `FR-75`…`FR-78`): loader +
+   registry + `extensions` table, dependency-aware enable/disable with the console page,
+   then declare the existing optional plugins as extensions. From then on every feature is
+   an extension (see `AGENTS.md`).
+3. Smaller known gaps: Web Push (v2), group-avatar upload in the UI (routes exist), admin
    ledger view, an `age` binary for encrypted workstation backups, an alert webhook for the
    probe.
 

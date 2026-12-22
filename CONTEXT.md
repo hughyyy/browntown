@@ -55,3 +55,7 @@ One word per concept. Use these names in code, schema, API and UI copy.
 | **Escrow** | Tokens moved out of balances into `game_stakes` for a session; the pot is their sum. |
 | **Settlement** | The owner-declared payout list that ends a session, validated by the server and written to balances. |
 | **Host** | The BrownTown client that renders the iframe, validates bridge traffic and relays to the server. |
+| **Extension** | The unit of optional functionality: a descriptor (id, name, version, dependsOn) plus a server plugin, its client folder and its own migration. Admin-toggleable. |
+| **Core** | The closed set of always-on modules (auth, conversations, messages, realtime, media, token ledger, observability, infrastructure) that extensions build on and never edit. |
+| **Extension dependency** | An extension id another extension lists in `dependsOn`; it must be enabled to enable the dependent, and disabling it warns (force disables dependents too). |
+| **Disabled extension** | Inert and invisible: routes 404 `extension_disabled`, loops stopped, UI hidden — restorable without a restart. |

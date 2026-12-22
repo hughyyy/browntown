@@ -24,6 +24,8 @@ and a booted smoke.
 | `docs/07-governance-api.md` | Governance build contract (wave plan) |
 | `docs/08-minigames-and-fun.md` | Fun-feature catalogue and why the mini-app framework looks like it does |
 | `docs/09-miniapps.md` | **Mini-app framework specification** (manifest, bridge, server API, escrow, security) |
+| `docs/10-miniapps-build.md` | Mini-apps build contract (wave plan) |
+| `docs/11-extensions.md` | **Extension/plugin architecture**: descriptor, registry, admin toggles, dependency warnings |
 | `miniapps/README.md` | **Guide for people and agents building a mini-app** |
 | `miniapps/_template/` | Starter bundle: manifest, index.html, app.js, bridge.js |
 | `CONTEXT.md` | Domain vocabulary — read this before naming anything |

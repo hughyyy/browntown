@@ -226,7 +226,21 @@ Decided shape `D-66`; open `O-39` (first fun batch) and `O-42` (stake caps).
 | NFR-19 | Sandbox and bundle isolation: iframes are served without `allow-same-origin`, bundles pass strict validation, and nothing an app sends is trusted until re-validated by the server. |
 | NFR-20 | Wager integrity: stakes, actions and payouts commit atomically, balances never go negative, a settlement never pays more than `maxPayout` or runs twice, minting above the pot is recorded and logged, and an admin ledger adjustment with audit is the only correction path. |
 
-## 13. Out of scope for v1
+## 13. Extensions and plugins (added 2026-12-22)
+
+Decided architecture `D-68`; specification `docs/11-extensions.md`; authoring rules in
+`AGENTS.md`. Implementation is scheduled (loader + registry first, then the existing
+optional features are declared as extensions).
+
+| ID | Requirement |
+|----|-------------|
+| FR-75 | Every new feature is an extension: a folder with a descriptor (`id`, `name`, `description`, `version`, `dependsOn`, `plugin`, optional `onEnabledChange`, `surfaces`) listed in the extension registry; it owns its server plugin, client folder and migrations and does not edit core modules. |
+| FR-76 | The admin console has an Extensions page: each extension shows enabled state, dependencies and dependents; enabling requires every dependency enabled (409 `missing_dependency` with the list); disabling something enabled extensions depend on is refused with 409 `has_dependents` and the list, unless confirmed with `force`, which disables the dependents too in one transaction. Every toggle writes an audit row and an event. |
+| FR-77 | A disabled extension is inert and invisible without a restart: its routes answer 404 `extension_disabled`, its background loops stop, its client surfaces are hidden via `GET /api/extensions`, and re-enabling restores everything. |
+| FR-78 | Existing optional features (polls, governance surfaces, actions, providers, agents, TTS, mini-apps, built-in games, fun batch) are declared as extensions with their dependency graph (`docs/11-extensions.md` §5); `miniapps` is an extension that games depend on. |
+| NFR-21 | Extension isolation: no cross-extension imports of private internals (only documented contracts or `src/shared`), dependency cycles refused at startup, and a broken or disabled extension must never prevent the core from booting. |
+
+## 14. Out of scope for v1
 
 Voice/video calls, screen sharing, message threads, forwarding, pinning, disappearing
 messages, per-message read receipts, generic file attachments, Web Push notifications (v2),
