@@ -7,6 +7,14 @@ Versions follow semver once something is deployed.
 
 ### Added
 
+- 2026-12-22 — Governance shipped: polls in groups (yes/no, fixed, member-added; single or
+  multiple choice), channel topic and background, pins with the 5-token pin/swap/unpin
+  rules, flair with 8-hour suppression and 10-token overwrite, the 50-token UTC-midnight
+  allowance, transfers through the profile dialog, and actions proposed as yes/no polls
+  (quorum 3, strict majority) applied automatically on pass. Admin console gained
+  Governance settings and the Actions catalogue. 274 tests; verified end to end against
+  the live host.
+
 - 2026-12-22 — Host auto-deploy verified end to end: the two-minute timer fetched a new
   commit, reset the tracked tree, built and restarted; `deploy/.env` and `data/` untouched.
 - 2026-12-22 — Host now deploys `main` itself: `browntown-deploy.timer` checks GitHub every two
