@@ -5,7 +5,6 @@
  */
 import assert from "node:assert/strict";
 import sharp from "sharp";
-import surfacesPlugin from "../../src/server/plugins/surfaces.js";
 import {
   api,
   makeHarness,
@@ -23,7 +22,6 @@ export async function makeSurfaceHarness(): Promise<Harness> {
   const app = harness.app as RouteAwareApp;
   const already = app.hasRoute?.({ method: "GET", url: "/api/conversations/:id/surface" });
   if (already !== true) {
-    await app.register(surfacesPlugin, { prefix: "/api" });
   }
   await app.ready();
   return harness;

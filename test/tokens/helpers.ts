@@ -14,7 +14,6 @@ import { buildApp } from "../../src/server/app.js";
 import { loadConfig } from "../../src/server/config.js";
 import { openDatabase, type Db } from "../../src/server/db.js";
 import { createMediaStore } from "../../src/server/media/storage.js";
-import tokensPlugin from "../../src/server/plugins/tokens.js";
 import { Hub } from "../../src/server/realtime/hub.js";
 
 export const TEST_ORIGIN = "https://chat.browntown.test";
@@ -43,7 +42,6 @@ export async function makeHarness(t: TestContext): Promise<TokensHarness> {
     media: createMediaStore({ dir: mediaDir }),
     hub: new Hub(access),
   });
-  await app.register(tokensPlugin, { prefix: "/api" });
   await app.ready();
   t.after(async () => {
     await app.close();

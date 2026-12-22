@@ -18,8 +18,6 @@ import { buildApp } from "../../src/server/app.js";
 import { loadConfig } from "../../src/server/config.js";
 import { openDatabase, type Db } from "../../src/server/db.js";
 import { createMediaStore } from "../../src/server/media/storage.js";
-import clientEventsPlugin from "../../src/server/plugins/client-events.js";
-import observabilityPlugin from "../../src/server/plugins/observability.js";
 import { Hub } from "../../src/server/realtime/hub.js";
 
 export interface ObservabilityHarness {
@@ -46,8 +44,6 @@ export async function makeHarness(): Promise<ObservabilityHarness> {
     media: createMediaStore({ dir: join(dir, "media") }),
     hub: new Hub(access),
   });
-  await app.register(observabilityPlugin);
-  await app.register(clientEventsPlugin, { prefix: "/api" });
   await app.ready();
   return {
     app,

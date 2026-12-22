@@ -11,7 +11,6 @@ import { buildApp } from "../../src/server/app.js";
 import { loadConfig, type LogLevel } from "../../src/server/config.js";
 import { openDatabase } from "../../src/server/db.js";
 import { createMediaStore } from "../../src/server/media/storage.js";
-import pollsPlugin from "../../src/server/plugins/polls.js";
 import { Hub } from "../../src/server/realtime/hub.js";
 import type { Harness } from "../chat/helpers.js";
 
@@ -43,7 +42,6 @@ export async function makeHarness(options: PollsHarnessOptions = {}): Promise<Ha
     }),
     { db, access, hub, media },
   );
-  await app.register(pollsPlugin, { prefix: "/api" });
   await app.ready();
   return {
     app,

@@ -41,6 +41,9 @@ import realtimePlugin from "./plugins/realtime.js";
 import ttsPlugin from "./plugins/tts.js";
 import observabilityPlugin from "./plugins/observability.js";
 import clientEventsPlugin from "./plugins/client-events.js";
+import tokensPlugin from "./plugins/tokens.js";
+import pollsPlugin from "./plugins/polls.js";
+import surfacesPlugin from "./plugins/surfaces.js";
 import type { Hub } from "./realtime/hub.js";
 
 /** `dist/client`, resolved the same from `src/server` and `dist/server`. */
@@ -163,6 +166,9 @@ export async function buildApp(config: AppConfig, deps: AppDeps): Promise<Fastif
   await app.register(ttsPlugin, { prefix: "/api" });
   await app.register(observabilityPlugin);
   await app.register(clientEventsPlugin, { prefix: "/api" });
+  await app.register(tokensPlugin, { prefix: "/api" });
+  await app.register(pollsPlugin, { prefix: "/api" });
+  await app.register(surfacesPlugin, { prefix: "/api" });
   await app.register(mediaPlugin);
   await app.register(realtimePlugin);
 
