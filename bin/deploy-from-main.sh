@@ -21,6 +21,9 @@ flock -n 9 || { echo "another deploy is running"; exit 0; }
 cd "$REPO"
 export GIT_SSH_COMMAND="ssh -i $KEY -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new"
 export GIT_TERMINAL_PROMPT=0
+# The checkout is owned by the deploy user while this unit runs as root; a system
+# unit has no HOME, so pass the safe.directory setting explicitly.
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$REPO"
 
 echo "== browntown deploy $(date -u +%Y-%m-%dT%H:%M:%SZ)"
 git fetch --quiet origin "$BRANCH"
