@@ -12,6 +12,7 @@ RUN npm ci --no-audit --no-fund
 
 COPY tsconfig.json tsconfig.server.json tsconfig.client.json vite.config.ts index.html env.d.ts ./
 COPY db ./db
+COPY miniapps ./miniapps
 COPY src ./src
 RUN npm run build
 
@@ -38,6 +39,7 @@ COPY --from=prod-deps /app/node_modules ./node_modules
 COPY package.json ./
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/db ./db
+COPY --from=build /app/miniapps ./miniapps
 
 # Data lives on a bind mount (`./data`); the image owns nothing mutable.
 RUN mkdir -p /app/data && chown -R node:node /app
