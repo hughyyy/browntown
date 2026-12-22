@@ -8,6 +8,8 @@ import type {
   ActionParameterSpec,
   FunctionName,
   FunctionSetting,
+  GamePayout,
+  GameSessionStatus,
   ProviderName,
   ProviderStatus,
 } from "../../shared/types";
@@ -15,8 +17,11 @@ import { ApiError, request } from "../api";
 import type {
   AdminAgent,
   AdminAuditEntry,
+  AdminChannel,
   AdminInvite,
   AdminLogEntry,
+  AdminMiniApp,
+  AdminMiniAppSession,
   AdminUser,
   AgentDraft,
   AgentRun,
@@ -716,4 +721,199 @@ export async function updateAdminAction(
   const action = toActionDefinition(raw);
   if (action === null) throw new Error("The server's action response was incomplete.");
   return action;
+}
+
+// --- mini-apps (FR-64…FR-74, D-66, D-67) -----------------------------------
+
+const GAME_SESSION_STATUSES: readonly GameSessionStatus[] = [
+  "open",
+  "settled",
+  "cancelled",
+  "abandoned",
+];
+
+function isGameSessionStatus(value: unknown): value is GameSessionStatus {
+  return (
+    typeof value === "string" &&
+    (GAME_SESSION_STATUSES as readonly string[]).includes(value)
+  );
+}
+
+function parseJsonMaybe(value: unknown): unknown {
+  if (typeof value !== "string") return value;
+  const trimmed = value.trim();
+  if (trimmed === "") return null;
+  const first = trimmed[0];
+  if (first !== "[" && first !== "{") return value;
+  try {
+    return JSON.parse(trimmed) as unknown;
+  } catch {
+    return value;
+  }
+}
+
+function toChannelIds(value: unknown): number[] {
+  const parsed = parseJsonMaybe(value);
+  if (!Array.isArray(parsed)) return [];
+  const ids: number[] = [];
+  for (const entry of parsed) {
+    if (typeof entry === "number" && Number.isFinite(entry)) {
+      ids.push(entry);
+      continue;
+    }
+    const row = asRecord(entry);
+    const id = asNumber(
+      row?.id ?? row?.conversationId ?? row?.conversation_id ?? row?.channelId,
+    );
+    if (id !== null) ids.push(id);
+  }
+  return [...new Set(ids)];
+}
+
+function toAdminMiniApp(value: unknown): AdminMiniApp | null {
+  const outer = asRecord(value);
+  if (outer === null) return null;
+  const nested = asRecord(outer.app);
+  const row = nested === null ? outer : { ...outer, ...nested };
+  const id = asString(row.id);
+  const name = asString(row.name);
+  if (id === null || name === null) return null;
+  const manifest = asRecord(row.manifest) ?? asRecord(parseJsonMaybe(row.manifest_json)) ?? null;
+  const openRaw = row.openSessions ?? row.open_sessions ?? row.open_sessions_count;
+  const openSessions = Array.isArray(openRaw)
+    ? openRaw.length
+    : (asNumber(openRaw) ?? 0);
+  return {
+    id,
+    name,
+    version: asString(row.version) ?? "0.0.0",
+    description: asString(row.description),
+    icon: asString(row.icon),
+    builtin: (row.builtin ?? row.is_builtin) === true || (row.builtin ?? row.is_builtin) === 1,
+    enabled: row.enabled === true || row.enabled === 1,
+    maxStake: asNumber(row.maxStake ?? row.max_stake ?? manifest?.maxStake) ?? 0,
+    maxPayout: asNumber(row.maxPayout ?? row.max_payout ?? manifest?.maxPayout) ?? 0,
+    storageBytes:
+      asNumber(row.storageBytes ?? row.storage_bytes ?? row.storageBytesUsed ?? row.storage) ??
+      0,
+    channelIds: toChannelIds(row.channelIds ?? row.channel_ids ?? row.channels),
+    openSessions,
+    installedAt: asTime(row.installedAt ?? row.installed_at),
+    updatedAt: asTime(row.updatedAt ?? row.updated_at),
+  };
+}
+
+function toPayouts(value: unknown): GamePayout[] | null {
+  const parsed = parseJsonMaybe(value);
+  if (!Array.isArray(parsed)) return null;
+  const payouts: GamePayout[] = [];
+  for (const entry of parsed) {
+    const row = asRecord(entry);
+    const userId = asNumber(row?.userId ?? row?.user_id);
+    const amount = asNumber(row?.amount);
+    if (userId !== null && amount !== null) payouts.push({ userId, amount });
+  }
+  return payouts;
+}
+
+function toAdminMiniAppSession(value: unknown): AdminMiniAppSession | null {
+  const row = asRecord(value);
+  if (row === null) return null;
+  const id = asNumber(row.id);
+  if (id === null) return null;
+  const status = row.status;
+  if (!isGameSessionStatus(status)) return null;
+  const app = asRecord(row.app);
+  const conversation = asRecord(row.conversation);
+  const appId =
+    asString(row.appId ?? row.app_id) ?? asString(app?.id) ?? asString(app?.appId) ?? "";
+  const payouts = toPayouts(row.payouts ?? row.payoutsJson ?? row.payouts_json);
+  const pot = asNumber(row.pot) ?? 0;
+  const paidRaw = asNumber(row.paid);
+  const paid =
+    paidRaw ?? (payouts === null ? 0 : payouts.reduce((sum, payout) => sum + payout.amount, 0));
+  const mintedRaw = asNumber(row.minted);
+  return {
+    id,
+    appId,
+    appName: asString(row.appName ?? row.app_name) ?? asString(app?.name) ?? appId,
+    conversationId:
+      asNumber(row.conversationId ?? row.conversation_id ?? conversation?.id) ?? 0,
+    ownerId: asNumber(row.ownerId ?? row.owner_id) ?? 0,
+    status,
+    pot,
+    paid,
+    minted: mintedRaw ?? Math.max(0, paid - pot),
+    payouts,
+    createdAt: asTime(row.createdAt ?? row.created_at) ?? 0,
+    settledAt: asTime(row.settledAt ?? row.settled_at),
+  };
+}
+
+export async function listAdminMiniApps(): Promise<AdminMiniApp[]> {
+  const raw = await request<unknown>("/api/admin/miniapps");
+  return unwrapList(raw, ["apps", "miniapps"])
+    .map(toAdminMiniApp)
+    .filter((app): app is AdminMiniApp => app !== null);
+}
+
+/** Multipart upload; the field name is `file` (`docs/10-miniapps-build.md`). */
+export async function installAdminMiniApp(file: File): Promise<void> {
+  const form = new FormData();
+  form.append("file", file, file.name);
+  await request<unknown>("/api/admin/miniapps", { method: "POST", form });
+}
+
+export interface AdminMiniAppPatch {
+  enabled?: boolean;
+  /** Empty array clears the restriction (all channels). */
+  channelIds?: number[];
+}
+
+export async function updateAdminMiniApp(
+  id: string,
+  patch: AdminMiniAppPatch,
+): Promise<void> {
+  await request<unknown>(`/api/admin/miniapps/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    json: patch,
+  });
+}
+
+export async function deleteAdminMiniApp(id: string): Promise<void> {
+  await request<unknown>(`/api/admin/miniapps/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+}
+
+export async function listAdminMiniAppSessions(limit = 50): Promise<AdminMiniAppSession[]> {
+  const params = new URLSearchParams({ limit: String(limit) });
+  const raw = await request<unknown>(`/api/admin/miniapps/sessions?${params.toString()}`);
+  return unwrapList(raw, ["sessions"])
+    .map(toAdminMiniAppSession)
+    .filter((session): session is AdminMiniAppSession => session !== null);
+}
+
+export async function cancelAdminMiniAppSession(id: number): Promise<void> {
+  await request<unknown>(`/api/admin/miniapps/sessions/${id}/cancel`, {
+    method: "POST",
+    json: {},
+  });
+}
+
+/** Channels offered by the per-app allow-list editor; groups and DMs are excluded. */
+export async function listAdminChannels(): Promise<AdminChannel[]> {
+  const raw = await request<unknown>("/api/admin/conversations");
+  const channels: AdminChannel[] = [];
+  for (const value of unwrapList(raw, ["conversations"])) {
+    const row = asRecord(value);
+    if (row === null) continue;
+    const id = asNumber(row.id);
+    const kind = asString(row.kind);
+    if (id === null || kind !== "channel") continue;
+    channels.push({ id, name: asString(row.name) ?? `Channel ${id}` });
+  }
+  return channels.sort(
+    (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) || a.id - b.id,
+  );
 }

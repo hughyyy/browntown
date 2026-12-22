@@ -4,7 +4,7 @@
  * lists, normalised from the admin endpoints so a missing optional field cannot
  * blank a screen.
  */
-import type { ProviderName } from "../../shared/types";
+import type { GamePayout, GameSessionStatus, ProviderName } from "../../shared/types";
 
 export interface AdminUser {
   id: number;
@@ -115,4 +115,47 @@ export interface AgentRun {
   error: string | null;
   startedAt: number;
   finishedAt: number | null;
+}
+
+// --- mini-apps (FR-64…FR-74, D-66, D-67) -----------------------------------
+
+/** One installed app row from `GET /api/admin/miniapps`. */
+export interface AdminMiniApp {
+  id: string;
+  name: string;
+  version: string;
+  description: string | null;
+  icon: string | null;
+  builtin: boolean;
+  enabled: boolean;
+  maxStake: number;
+  maxPayout: number;
+  storageBytes: number;
+  /** Empty means the app is allowed in every channel. */
+  channelIds: number[];
+  openSessions: number;
+  installedAt: number | null;
+  updatedAt: number | null;
+}
+
+/** One row from `GET /api/admin/miniapps/sessions` (`GameSessionView` + app). */
+export interface AdminMiniAppSession {
+  id: number;
+  appId: string;
+  appName: string;
+  conversationId: number;
+  ownerId: number;
+  status: GameSessionStatus;
+  pot: number;
+  paid: number;
+  minted: number;
+  payouts: GamePayout[] | null;
+  createdAt: number;
+  settledAt: number | null;
+}
+
+/** A `kind: "channel"` conversation offered by the allow-list editor. */
+export interface AdminChannel {
+  id: number;
+  name: string;
 }
