@@ -7,6 +7,9 @@ Versions follow semver once something is deployed.
 
 ### Added
 
+- 2026-12-22 — Host now deploys `main` itself: `browntown-deploy.timer` checks GitHub every two
+  minutes through a read-only deploy key and runs `bin/deploy-from-main.sh` when HEAD moves.
+
 - 2026-12-14 — Deployed to `browntown.timetobrown.men` (proxied DNS, Origin CA certificate,
   Traefik route), voice transcription verified on the host (11 s note in ~4.5 s), nightly
   backup pull and a five-minute health probe on user timers.
