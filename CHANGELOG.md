@@ -7,6 +7,21 @@ Versions follow semver once something is deployed.
 
 ### Added
 
+- 2026-12-22 — **Deep Fryer mini-app** (`miniapps/deepfry`, `docs/12-deepfry.md`, `FR-79`…`FR-85`)
+  shipped: composer image drafts get a **Deep fry** action; the sandboxed fryer reproduces
+  deepfriedmemes.com (5 sliders, JPEG before/after/both with 2-px edge tear and jittered
+  quality, bulge tool on by default) and adds right-click per-node overrides whose controls
+  fade to 35 % while adjusting; **Send to chat** returns the rendered JPEG to the composer
+  draft. Framework additions: session launch `input` ≤1 KB (`ctx.launch`,
+  host-materialised `imageDataUrl`/`imageMime`), `attach` permission + bridge method
+  (image blob ≤8 MB → photo upload → draft swap → session complete), and
+  `GET /api/uploads/:id/preview` for the uploader's own unclaimed draft.
+- 2026-12-22 — Fixed mini-apps failing to load in their sandboxed iframes: `/miniapps/:id/*`
+  HTML now sends `frame-ancestors 'self'` + `X-Frame-Options: SAMEORIGIN` (was Helmet's
+  `DENY`), and bundles send `Access-Control-Allow-Origin: *` +
+  `Cross-Origin-Resource-Policy: cross-origin` so module scripts/styles load from the
+  opaque-origin iframe.
+
 - 2026-12-22 — Deep Fry app specified (`docs/12-deepfry.md`, `FR-79`…`FR-85`, `NFR-22`,
   `D-69`/`D-70`): composer draft Deep fry action, built-in `deepfry` mini-app matching
   deepfriedmemes.com (5 sliders, JPEG before/after/both, bulge on by default) plus per-node

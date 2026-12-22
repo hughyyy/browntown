@@ -114,10 +114,14 @@ stored encrypted under `TOKEN_ENC_KEY` and edited in Admin → Providers; the fu
    abandoned sessions, admin API; (c) client — launcher, session card, sandboxed iframe
    host + bridge, session panel; (d) console Mini-apps page; (e) `_template` wired to the
    real host + `_dev` harness + a reference coin-duel built-in.
-2. **Deep Fry app** (`docs/12-deepfry.md`, `FR-79`…`FR-85`, `D-69`/`D-70`): framework
-   upgrade (session launch input, `attach` bridge method, draft preview endpoint, composer
-   Deep fry action) then the `miniapps/deepfry` bundle (Caman/glfx-port pipeline, JPEG loops,
-   bulge nubs with per-node override popup).
+2. ~~**Deep Fry app**~~ — **shipped 2026-12-22** (`docs/12-deepfry.md`, `FR-79`…`FR-85`):
+   framework (launch input, `attach` bridge, draft preview, composer Deep fry action) +
+   `miniapps/deepfry` (local Caman/glfx-equivalent pipeline, JPEG loops, nubs with per-node
+   override popup). Live browser flow verified on the host (draft → Deep fry → controls/nub
+   override fade 0.35 → Send to chat → composer swap → photo message). Also fixed a
+   pre-existing core bug: mini-app iframes were blocked by Helmet's frame/CORP headers
+   (`frame-ancestors 'self'`, `X-Frame-Options: SAMEORIGIN`, `ACAO *`, `CORP cross-origin`
+   on `/miniapps/:id/*`). Open questions O-44…O-48 implemented with their recommendations.
 3. **Extension registry** (`docs/11-extensions.md`, `D-68`, `FR-75`…`FR-78`): loader +
    registry + `extensions` table, dependency-aware enable/disable with the console page,
    then declare the existing optional plugins as extensions. From then on every feature is

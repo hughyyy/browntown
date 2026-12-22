@@ -1,6 +1,6 @@
 # 12 — Deep Fry image app (mini-app) — specification
 
-Status: **specified, to build** (2026-12-22). References `docs/09-miniapps.md` (§15 launch
+Status: **built, deployed and live-verified** (2026-12-22). References `docs/09-miniapps.md` (§15 launch
 input / attach upgrade), `FR-79`…`FR-85`, `D-69`, `D-70`. Reference behaviour captured from
 https://deepfriedmemes.com/ (page HTML + `main.js` on GitHub `efskap/deepfriedmemes.com`,
 fetched 2026-12-22).
