@@ -164,7 +164,13 @@ function setStaticHeaders(reply: FastifyReply, mime: string, isHtml: boolean): v
   reply
     .header("content-type", mime)
     .header("x-content-type-options", "nosniff")
-    .header("cache-control", isHtml ? "private, no-cache" : "private, max-age=300");
+    .header("cache-control", isHtml ? "private, no-cache" : "private, max-age=300")
+    // The panel's iframe is sandboxed without allow-same-origin, so its
+    // document has an opaque origin: stylesheets, images and module scripts
+    // are cross-origin requests. Bundles are public static files, so serve
+    // them to any origin instead of Helmet's same-origin defaults.
+    .header("access-control-allow-origin", "*")
+    .header("cross-origin-resource-policy", "cross-origin");
   if (isHtml) {
     // The panel embeds the bundle in a same-origin sandboxed iframe; the app's
     // own CSP forbids network access, so framing only from this host is safe.

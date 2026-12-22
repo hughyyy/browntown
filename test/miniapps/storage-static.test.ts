@@ -161,6 +161,8 @@ test("static serving sets headers/CSP, refuses traversal and hides disabled apps
       "connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'",
   );
   assert.equal(html.headers["x-frame-options"], "SAMEORIGIN");
+  assert.equal(html.headers["access-control-allow-origin"], "*");
+  assert.equal(html.headers["cross-origin-resource-policy"], "cross-origin");
   assert.match(html.body, /test/);
 
   const js = await harness.app.inject({ method: "GET", url: "/miniapps/static-app/app.js" });
