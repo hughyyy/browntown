@@ -19,7 +19,10 @@ export type LedgerReason =
   | "pin_swap"
   | "transfer_out"
   | "transfer_in"
-  | "admin_adjust";
+  | "admin_adjust"
+  | "game_stake"
+  | "game_payout"
+  | "game_refund";
 
 export interface LedgerRow {
   id: number;

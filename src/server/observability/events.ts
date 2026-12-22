@@ -95,6 +95,16 @@ export const SERVER_EVENTS = [
   "action.proposed",
   "action.applied",
   "action.apply_failed",
+  "miniapp.installed",
+  "miniapp.updated",
+  "miniapp.session_opened",
+  "miniapp.joined",
+  "miniapp.staked",
+  "miniapp.action",
+  "miniapp.state",
+  "miniapp.settled",
+  "miniapp.cancelled",
+  "miniapp.settlement_failed",
 ] as const;
 
 export type ServerEvent = (typeof SERVER_EVENTS)[number];

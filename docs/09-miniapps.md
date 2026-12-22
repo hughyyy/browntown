@@ -1,6 +1,8 @@
 # 09 — Mini-app framework: specification
 
-Status: **specified, not built** (2026-12-22). Decided shape: `D-66`. Requirements `FR-64`…
+Status: **specified** (2026-12-22); implementation contract in `docs/10-miniapps-build.md`.
+Decided shape: `D-66`; upgrades for live multi-player games: `D-67` and the addendum in §14
+(which supersedes conflicting text above). Requirements `FR-64`…
 `FR-71`, `NFR-19`/`NFR-20`. Builder guide: `miniapps/README.md`; starter files:
 `miniapps/_template/`. `docs/08-minigames-and-fun.md` holds the fun-feature catalogue and
 the open questions (`O-39`, `O-42`).
@@ -285,3 +287,95 @@ and emits events (`fun.flip`, `fun.drop_created`, `fun.drop_claimed`, `poll.bet_
 - `storage` quota enforced; `state` >4 KB refused; disabled app returns 403 on launch.
 - Built-in batch: `/flip` win and loss totals, drop single-claim under concurrent claims,
   poll bet pro-rata split with remainder, rain debits once, display-name override reverts.
+
+
+## 14. Addendum (2026-12-22): upgrades for live multi-player games
+
+Written for the roulette, liar's dice and slot-machine trials. Where this section conflicts
+with §3–§11 above, **this section wins**.
+
+### 14.1 What the three trials need that v1 lacked
+
+| Need | Game | Upgrade |
+|------|------|---------|
+| Several players acting at once without clobbering a shared blob | roulette bets, liar's dice bids | ordered **action log** (`action` call, `game_actions`) |
+| Hidden information per player | liar's dice dice | **private state** (`state.private`, `game_players.private_blob`) |
+| Payouts larger than the pot (2×, 10×, jackpots) | roulette, slots | manifest **`maxPayout`**; excess over the pot is **minted** and logged |
+| Countdowns / phases | roulette betting window, spin | shared `state` blob carries `{phase, endsAt}`; the owner's clock drives it |
+| Single-player sessions with onlookers | slots | spectators may open any session read-only |
+| Several rounds in one session and several stakes per player | roulette, slots | a player may call `stake` repeatedly until total ≤ `maxStake` |
+| Discover a session without a message row | all | **"Live now" strip** lists sessions of the conversation (`GET /api/miniapps/sessions?conversationId=`); no session message is posted |
+| Games shipped with the app | all | built-in loader: `miniapps/<id>/manifest.json` upserted at boot (`builtin=1`, enabled) |
+
+### 14.2 Manifest additions
+
+`maxPayout` (optional integer 0…100 000, default 0): the largest total a single settlement
+may pay. `0` keeps the v1 rule (≤ pot). Roulette and slots set a bound equal to the worst
+case payout (players × maxStake × multiplier).
+
+### 14.3 Bridge additions
+
+| Method (app → host) | Permission | Params | Result |
+|---------------------|-----------|--------|--------|
+| `action` | `state` | `{type ≤32 chars, payload? ≤2 KB}` | `{seq}` — appended to the session's ordered action log; broadcast via `session.updated` |
+| `state.private` | `state` | `{blob ≤2 KB}` | `{ok:true}` — stored for the calling player only |
+| `storage.get` / `storage.set` | `storage` | `{key}` / `{key, value}` (value ≤8 KB) | per app × channel, 32 keys |
+
+`session` now returns `{id, status, ownerId, players:[{userId, staked}], pot, maxStake,
+maxPayout, stateVersion, stateBlob, privateBlob, actions:[{seq, userId, type, payload, at}],
+payouts, minted, createdAt, settledAt}` — `privateBlob` is only ever the caller's own.
+
+`session.updated` events carry the refreshed session view (the host refetches).
+
+### 14.4 Server API additions and changes
+
+| Method | Path | Auth | Notes |
+|--------|------|------|-------|
+| GET | `/api/miniapps/sessions?conversationId=N` | member | `{sessions: GameSessionView[]}` — open sessions first, recent settled/cancelled (last 20) |
+| POST | `/api/miniapps/sessions/:id/actions` | joined player | `{type, payload?}` → 201 `{seq}`; 409 `session_closed`; 429 rate limit 10/5 s/user |
+| POST | `/api/miniapps/sessions/:id/state/private` | joined player | `{blob}` → `{ok:true}` |
+| GET | `/api/miniapps/:appId/storage?conversationId=N&key=K` | member | `{value}` (null when absent) |
+| PUT | `/api/miniapps/:appId/storage` | member | `{conversationId, key, value}` → `{ok:true}`; quota errors 409 `storage_quota` |
+
+`POST …/stake` now allows repeated calls: a player's **total** staked in a session may not
+exceed `maxStake` (`stake_limit` 409 otherwise); the per-user daily cap
+(`game_daily_stake_cap`, default 50) applies across sessions.
+
+Spectators: any member of the conversation may `GET /api/miniapps/sessions/:id` and open the
+panel; only joined players may `stake`, `state`, `state.private`, `action`; `settle` is the
+owner's alone (who must be a player); `cancel` is the owner's or an admin's.
+
+### 14.5 Settlement with minting
+
+- `payouts` stay non-negative integers, payees in `game_players`, one shot, one transaction.
+- New bound: `sum(payouts) ≤ maxPayout` (or ≤ pot when `maxPayout = 0`); over that is
+  `payout_exceeds_pot` / `payout_exceeds_limit` 409.
+- `game_payout` ledger credits are written for each payee; `minted = max(0, paid − pot)` is
+  stored on the session and logged (`miniapp.settled minted=N`). Minting is an accepted
+  consequence of the daily reset economy (`D-67`): balances reset to 50 every UTC midnight,
+  so minted tokens dilute nothing that persists.
+- Losses stay lost (stake already left the balance); refunds only on cancel/abandon.
+
+### 14.6 Built-in loader
+
+At startup the server scans `<repo>/miniapps/*/manifest.json` (override `MINIAPPS_DIR`),
+validates each manifest and upserts `miniapps` with `builtin=1, enabled=1`. Built-ins cannot
+be deleted, only disabled; an invalid built-in logs a `miniapp.installed` error and is
+skipped. Uploaded apps are unchanged (disabled until enabled).
+
+### 14.7 Events
+
+`miniapp.installed`, `miniapp.updated`, `miniapp.session_opened`, `miniapp.joined`,
+`miniapp.staked`, `miniapp.action`, `miniapp.state`, `miniapp.settled` (fields: sessionId,
+pot, paid, minted), `miniapp.cancelled`, `miniapp.settlement_failed`.
+
+### 14.8 Trial games (built-ins under `miniapps/`, `FR-72`…`FR-74`)
+
+| App | id | Players | Permissions | maxStake / maxPayout | Rules |
+|-----|----|---------|-------------|----------------------|-------|
+| Roulette | `roulette` | 1–10 | members, stake, state, settle | 20 / 2000 | One spin per session. 30 s betting countdown (`state {phase:'betting', endsAt}`; owner may spin early); bets via `action {type:'bet', payload:{kind:'red'|'black'|'number', number?, amount}}` after `stake(amount)`; bet total per player ≤ maxStake. Owner picks the number 0–36 uniformly (`action 'spin' {number}`), 5 s spin animation, payouts: red/black win **2×** stake, exact number wins **10×** (0 is green: only a number bet on 0 wins; red/black lose). Owner settles once; result state for 5 s. Standard red set: 1,3,5,7,9,12,14,16,18,19,21,23,25,27,30,32,34,36. |
+| Liar's Dice | `liars-dice` | 2–6 | members, stake, state, settle | 1 / 0 (pot) | 1-token buy-in (`stake(1)` before ready). 5 dice each, rolled locally and kept in `state.private`; `action 'ready'`; owner `'start'` once ≥2 ready. Turn order = join order. `'bid' {quantity, face 1-6}` must increase (quantity up, or same quantity with higher face) or `'challenge'`; on challenge every player posts `'reveal' {dice}`; the challenger wins if the count of the bid face in all dice < quantity, otherwise the bid stands and the challenger loses; loser loses one die; next round (`'round'`) rerolls remaining dice privately; at 0 dice a player is out; last player standing → owner `settle([{winnerId, pot}])`. Cheating by lying about own dice is possible (trust model, everything is public in the action log). |
+| Slots | `slots` | 1–1 | members, stake, state, settle | 20 / 500 | Single player; anyone in the channel can watch the session read-only. Player picks a stake 1–5, calls `stake(amount)`, reels are random in the app; `action 'spin' {stake, reels:[a,b,c], payout}` for the watchers. Pay table: three 7s **10×**, three bells **5×**, three cherries **3×**, three lemons **2×**, any two cherries **1×**, else 0. Owner settles the winning amount to themselves (minted when it exceeds the pot). |
+
+Each game is a static bundle (manifest, index.html, style.css, app.js, bridge.js from the
+template) with its pure rules in `game.js` so they can be unit-tested with `node --test`.

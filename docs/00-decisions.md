@@ -92,6 +92,7 @@ updated in the same commit.
 | D-64 | A failed action execution notifies the proposer and logs; nothing is undone automatically and a later action can revert it. | user |
 | D-65 | Token transfers move any whole amount up to the sender's balance, with no fee, daily cap or minimum; only person accounts can send or receive (an agent cannot spend, so tokens sent to one would be lost). | user |
 | D-66 | Mini-app framework shape accepted: static bundle + validated manifest, sandboxed iframe (no same-origin, no network), versioned postMessage bridge (ctx, members, balance, session, stake, state, settle, storage), server-held escrow with owner-declared settlement, public audit and admin correction, apps see the member list only (never message bodies), installed by admin zip upload or built-in under `miniapps/`. Full spec in `docs/09-miniapps.md`. | user |
+| D-67 | Mini-app framework upgrades for live multi-player games: ordered action log (`action`), per-player private state (`state.private`), manifest `maxPayout` with minting above the pot (safe under the daily reset), "Live now" session strip instead of a session message, repeated `stake` up to the per-session maxStake, spectators read-only, built-in loader, ledger reasons `game_stake`/`game_payout`/`game_refund`. | user |
 
 ## Open
 

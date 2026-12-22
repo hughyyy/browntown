@@ -86,7 +86,15 @@ export type ServerFrame =
   | { t: "read.updated"; conversationId: ConversationId; userId: UserId; messageId: MessageId }
   | { t: "session.revoked"; sessionId: SessionId }
   /** A poll in the conversation changed (created, voted, option added, closed). */
-  | { t: "poll.updated"; conversationId: ConversationId; pollId: number; action: "created" | "voted" | "option" | "closed" };
+  | { t: "poll.updated"; conversationId: ConversationId; pollId: number; action: "created" | "voted" | "option" | "closed" }
+  /** A mini-app session in the conversation changed; clients refetch the session. */
+  | {
+      t: "miniapp.session.updated";
+      conversationId: ConversationId;
+      sessionId: number;
+      stateVersion: number;
+      actionSeq: number;
+    };
 
 export const serverFrameSchema: z.ZodType<ServerFrame> = z.discriminatedUnion("t", [
   z.object({ t: z.literal("hello"), userId: id, serverTime: z.number().int() }),
@@ -130,6 +138,13 @@ export const serverFrameSchema: z.ZodType<ServerFrame> = z.discriminatedUnion("t
     conversationId: id,
     pollId: id,
     action: z.enum(["created", "voted", "option", "closed"]),
+  }),
+  z.object({
+    t: z.literal("miniapp.session.updated"),
+    conversationId: id,
+    sessionId: id,
+    stateVersion: z.number().int(),
+    actionSeq: z.number().int(),
   }),
 ]);
 

@@ -295,3 +295,83 @@ export interface PinnedMessageView {
   createdAt: number;
   preview: string;
 }
+
+// --- mini-apps (FR-64…FR-74, D-66, D-67) -----------------------------------
+
+export type MiniAppPermission = "members" | "stake" | "settle" | "storage" | "state";
+
+export interface MiniAppPlayers {
+  min: number;
+  max: number;
+}
+
+export interface MiniAppManifest {
+  id: string;
+  name: string;
+  version: string;
+  description?: string;
+  entry: string;
+  icon?: string;
+  players: MiniAppPlayers;
+  permissions: MiniAppPermission[];
+  /** Largest total a single player may stake in one session (default 20, hard cap 50). */
+  maxStake?: number;
+  /** Largest total payout a settlement may name; 0/absent = at most the pot (default). */
+  maxPayout?: number;
+}
+
+export interface MiniAppView {
+  id: string;
+  name: string;
+  version: string;
+  description: string | null;
+  icon: string | null;
+  entry: string;
+  players: MiniAppPlayers;
+  permissions: MiniAppPermission[];
+  maxStake: number;
+  maxPayout: number;
+  enabled: boolean;
+  builtin: boolean;
+}
+
+export interface GamePlayerView {
+  userId: UserId;
+  staked: number;
+}
+
+export interface GameActionView {
+  seq: number;
+  userId: UserId;
+  type: string;
+  payload: unknown;
+  at: number;
+}
+
+export interface GamePayout {
+  userId: UserId;
+  amount: number;
+}
+
+export type GameSessionStatus = "open" | "settled" | "cancelled" | "abandoned";
+
+export interface GameSessionView {
+  id: number;
+  appId: string;
+  conversationId: ConversationId;
+  ownerId: UserId;
+  status: GameSessionStatus;
+  players: GamePlayerView[];
+  pot: number;
+  maxStake: number;
+  maxPayout: number;
+  stateVersion: number;
+  stateBlob: unknown | null;
+  /** The caller's own private blob only (never another player's). */
+  privateBlob: unknown | null;
+  actions: GameActionView[];
+  payouts: GamePayout[] | null;
+  minted: number;
+  createdAt: number;
+  settledAt: number | null;
+}
