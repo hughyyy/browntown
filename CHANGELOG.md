@@ -7,6 +7,13 @@ Versions follow semver once something is deployed.
 
 ### Added
 
+- 2026-12-22 — Mini-app framework shipped (FR-64…FR-70, D-66/D-67): install/upload with
+  manifest validation, sandboxed app serving with CSP, sessions, escrow + settlement
+  (minting up to `maxPayout`), ordered actions, private state, storage, "Live now" strip,
+  in-chat session panel with the host bridge, console Mini-apps page and developer harness.
+  Three built-in trial games loaded by the built-in loader: roulette (FR-72), liar's dice
+  (FR-73), slots (FR-74). Scaffolding (`miniapps/`) now ships in the image.
+
 - 2026-12-22 — Extension/plugin architecture decided (`docs/11-extensions.md`, `D-68`,
   `FR-75`…`FR-78`, `NFR-21`): features ship as admin-toggleable extensions with declared
   dependencies; disabling warns when others depend on it. `AGENTS.md` updated to require it.
