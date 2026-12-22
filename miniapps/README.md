@@ -153,9 +153,9 @@ Design tips:
 
 ## 6. Testing before you ship
 
-1. **Harness** (when the framework ships): open `miniapps/_dev/harness.html` in a browser to
-   run your app against a fake host — mock members, balances, and buttons to send
-   `session.updated`. No server needed.
+1. **Harness**: open `miniapps/_dev/harness.html?app=../<your-id>/index.html` over HTTP to
+   run your app against a fake host — 3 mock members, balance 50, in-memory storage, and
+   buttons to push `session.updated` and drive stake/settle responses. No server needed.
 2. **Local server**: `npm run dev:server` + `npm run dev:client`, sign in as admin, upload
    the zip under Admin → Mini-apps, enable it, launch it in a group, and play through
    launch → join → stake → settle. Check the database rows and the console log events.

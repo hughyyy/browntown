@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Mini-app harness — fake host</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        font: 14px/1.45 system-ui, sans-serif;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        padding: 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+      h1 { font-size: 18px; margin: 0; }
+      h2 { font-size: 14px; margin: 0; }
+      .muted { color: #8a8a8a; }
+      .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+      .panel {
+        padding: 12px;
+        border: 1px solid #8884;
+        border-radius: 10px;
+      }
+      label { display: inline-flex; gap: 6px; align-items: center; }
+      input[type="text"] {
+        min-width: 280px;
+        padding: 5px 8px;
+        border: 1px solid #8886;
+        border-radius: 6px;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+      }
+      button {
+        font: inherit;
+        padding: 5px 10px;
+        border-radius: 6px;
+        border: 1px solid #8886;
+        background: #8882;
+        color: inherit;
+        cursor: pointer;
+      }
+      button:disabled { opacity: 0.5; cursor: default; }
+      button.danger { border-color: #d55; color: #d55; }
+      .layout {
+        display: grid;
+        grid-template-columns: minmax(300px, 1fr) minmax(320px, 1fr);
+        gap: 14px;
+        align-items: start;
+      }
+      @media (max-width: 900px) {
+        .layout { grid-template-columns: minmax(0, 1fr); }
+      }
+      iframe {
+        width: 100%;
+        height: 520px;
+        border: 1px solid #8886;
+        border-radius: 10px;
+        background: #fff;
+      }
+      .log {
+        height: 360px;
+        overflow: auto;
+        margin: 0;
+        padding: 8px;
+        border: 1px solid #8884;
+        border-radius: 8px;
+        background: #8881;
+        font: 12px/1.45 ui-monospace, monospace;
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+      .log-line--out { color: #9a6bff; }
+      .log-line--event { color: #2f9e6b; }
+      .log-line--error { color: #d55; }
+      pre.session {
+        margin: 0;
+        padding: 8px;
+        border: 1px solid #8884;
+        border-radius: 8px;
+        background: #8881;
+        font: 12px/1.4 ui-monospace, monospace;
+        overflow: auto;
+        max-height: 220px;
+      }
+      .pending { display: flex; flex-direction: column; gap: 6px; }
+      .pending-item {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+        padding: 6px 8px;
+        border: 1px dashed #8886;
+        border-radius: 8px;
+      }
+      .warn { color: #d08a00; }
+      code { font-size: 12px; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Mini-app harness</h1>
+      <p class="muted" style="margin: 4px 0 0">
+        Developer aid only: runs a mini-app in a sandboxed iframe against an in-memory fake host
+        implementing the v1 bridge. Nothing here is shipped to members. Serve the repo over HTTP
+        (for example <code>python3 -m http.server</code> from the repo root, then open
+        <code>/miniapps/_dev/harness.html?app=../_template/index.html</code>) so ES-module apps can
+        load.
+      </p>
+    </header>
+
+    <section class="panel">
+      <div class="row">
+        <label for="app-path">App</label>
+        <input
+          id="app-path"
+          type="text"
+          list="app-suggestions"
+          value="../_template/index.html"
+          spellcheck="false"
+        />
+        <datalist id="app-suggestions">
+          <option value="../_template/index.html"></option>
+        </datalist>
+        <button type="button" id="load-app">Load</button>
+        <label for="viewer-select">Viewer</label>
+        <select id="viewer-select">
+          <option value="101">Alice (#101, owner)</option>
+          <option value="102">Bob (#102)</option>
+          <option value="103">Cara (#103)</option>
+        </select>
+      </div>
+    </section>
+
+    <div class="layout">
+      <section class="panel">
+        <h2>App frame</h2>
+        <p class="muted" style="margin: 4px 0 8px">
+          The shipped host uses <code>sandbox="allow-scripts"</code> (opaque origin, no cookies).
+          On a plain static server that blocks ES-module apps, so the harness defaults to
+          <code>allow-scripts allow-same-origin</code> for local convenience; tick strict mode to
+          match the production sandbox.
+        </p>
+        <label style="margin-bottom: 8px">
+          <input type="checkbox" id="strict-sandbox" />
+          Strict sandbox (<code>allow-scripts</code> only)
+        </label>
+        <iframe
+          id="app-frame"
+          title="Mini-app frame"
+          sandbox="allow-scripts allow-same-origin"
+          referrerpolicy="no-referrer"
+        ></iframe>
+      </section>
+
+      <div style="display: flex; flex-direction: column; gap: 14px">
+        <section class="panel">
+          <h2>Host controls</h2>
+          <div class="row" style="margin-top: 8px">
+            <button type="button" id="push-updated">Push session.updated</button>
+            <button type="button" id="refresh-session">Refresh snapshot</button>
+            <button type="button" id="join-viewer">Join viewer as player</button>
+            <button type="button" id="reset-session">Reset session</button>
+          </div>
+          <div class="row" style="margin-top: 10px">
+            <label>
+              <input type="checkbox" id="auto-answer" checked />
+              Auto-answer stake / settle
+            </label>
+            <label>
+              <input type="checkbox" id="fail-stake" />
+              Fail next stake (insufficient_tokens)
+            </label>
+            <label>
+              <input type="checkbox" id="fail-settle" />
+              Fail next settle (payout_exceeds_pot)
+            </label>
+          </div>
+          <p class="muted" style="margin: 8px 0 0">
+            With auto-answer off, stake and settle requests wait below for Approve / Deny.
+            Balance starts at 50 for each of the three fake members.
+          </p>
+        </section>
+
+        <section class="panel" id="pending-panel" hidden>
+          <h2>Pending stake / settle responses</h2>
+          <div class="pending" id="pending-list"></div>
+        </section>
+
+        <section class="panel">
+          <h2>Session snapshot (viewer's view)</h2>
+          <pre class="session" id="session-preview"></pre>
+        </section>
+
+        <section class="panel">
+          <div class="row" style="justify-content: space-between">
+            <h2>Bridge log</h2>
+            <button type="button" id="clear-log">Clear log</button>
+          </div>
+          <pre class="log" id="bridge-log" aria-live="polite"></pre>
+        </section>
+      </div>
+    </div>
+
+    <script type="module" src="./harness.js"></script>
+  </body>
+</html>
