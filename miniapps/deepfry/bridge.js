@@ -33,7 +33,8 @@ export async function connect() {
     call(method, params) {
       const id = `r${nextId++}`;
       return new Promise((resolve, reject) => {
-        const timer = setTimeout(() => { pending.delete(id); reject(Object.assign(new Error("timeout"), { code: "timeout" })); }, 5000);
+        const ms = method === "attach" ? 60000 : 5000;
+        const timer = setTimeout(() => { pending.delete(id); reject(Object.assign(new Error("timeout"), { code: "timeout" })); }, ms);
         pending.set(id, { resolve, reject, timer });
         window.parent.postMessage({ v: 1, id, kind: "req", method, params }, "*");
       });
