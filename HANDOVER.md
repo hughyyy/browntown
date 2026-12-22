@@ -114,11 +114,15 @@ stored encrypted under `TOKEN_ENC_KEY` and edited in Admin → Providers; the fu
    abandoned sessions, admin API; (c) client — launcher, session card, sandboxed iframe
    host + bridge, session panel; (d) console Mini-apps page; (e) `_template` wired to the
    real host + `_dev` harness + a reference coin-duel built-in.
-2. **Extension registry** (`docs/11-extensions.md`, `D-68`, `FR-75`…`FR-78`): loader +
+2. **Deep Fry app** (`docs/12-deepfry.md`, `FR-79`…`FR-85`, `D-69`/`D-70`): framework
+   upgrade (session launch input, `attach` bridge method, draft preview endpoint, composer
+   Deep fry action) then the `miniapps/deepfry` bundle (Caman/glfx-port pipeline, JPEG loops,
+   bulge nubs with per-node override popup).
+3. **Extension registry** (`docs/11-extensions.md`, `D-68`, `FR-75`…`FR-78`): loader +
    registry + `extensions` table, dependency-aware enable/disable with the console page,
    then declare the existing optional plugins as extensions. From then on every feature is
    an extension (see `AGENTS.md`).
-3. Smaller known gaps: Web Push (v2), group-avatar upload in the UI (routes exist), admin
+4. Smaller known gaps: Web Push (v2), group-avatar upload in the UI (routes exist), admin
    ledger view, an `age` binary for encrypted workstation backups, an alert webhook for the
    probe.
 

@@ -94,12 +94,19 @@ updated in the same commit.
 | D-66 | Mini-app framework shape accepted: static bundle + validated manifest, sandboxed iframe (no same-origin, no network), versioned postMessage bridge (ctx, members, balance, session, stake, state, settle, storage), server-held escrow with owner-declared settlement, public audit and admin correction, apps see the member list only (never message bodies), installed by admin zip upload or built-in under `miniapps/`. Full spec in `docs/09-miniapps.md`. | user |
 | D-67 | Mini-app framework upgrades for live multi-player games: ordered action log (`action`), per-player private state (`state.private`), manifest `maxPayout` with minting above the pot (safe under the daily reset), "Live now" session strip instead of a session message, repeated `stake` up to the per-session maxStake, spectators read-only, built-in loader, ledger reasons `game_stake`/`game_payout`/`game_refund`. | user |
 | D-68 | Extension architecture: every new feature is an admin-toggleable extension with a descriptor (`id`, `dependsOn`, plugin, optional surfaces, loops) registered in a registry; core modules are closed and extended only through documented extension points; enabling needs enabled dependencies; disabling warns with the dependent list and requires `force` (which cascades); a disabled extension's routes 404 `extension_disabled`, loops stop and UI hides without a restart. Spec in `docs/11-extensions.md`. | user |
+| D-69 | Built-in mini-app `deepfry` (single editor, read-only spectators): reproduces deepfriedmemes.com defaults and pipeline (5 sliders, JPEG before/after/both with repetitions & jittered quality, edge tear, bulge before filters) with the bulge tool on by default; adds per-node strength/radius overrides via right-click popup whose controls fade to 35% while adjusting; launched from the composer draft's Deep fry action and returns the image to the composer draft. | user |
+| D-70 | Framework upgrade for the fryer: session `input` (≤1 KB, `ctx.launch`), `attach` permission and bridge method returning an image blob ≤8 MB to the host (uploaded as a photo draft, ends the session), host-materialised `ctx.launch.imageDataUrl`, and `GET /api/uploads/:id/preview` for the uploader's own unclaimed draft. | user |
 
 ## Open
 
 | ID | Question | Round |
 |----|----------|-------|
 | O-39 | Which fun quick wins go in the first batch? Recommendation: coin flip/dice, token drop, prediction bets on polls, emoji rain, temporary display name. | next |
+| O-44 | Deep-fry output destination: composer draft (caption + Send) or straight into the chat? Recommendation: composer draft. | next |
+| O-45 | Fried output through the normal upload pipeline (re-encoded to WebP) or stored as JPEG to preserve artefacts? Recommendation: normal pipeline. | next |
+| O-46 | Deep-fry sessions: single editor with read-only spectators, or collaborative editing? Recommendation: single editor. | next |
+| O-47 | Fryer `maxWidth` 800 like the reference or higher? Recommendation: 800. | next |
+| O-48 | Vendor CamanJS/glfx.js (MIT) in the bundle or reimplement locally? Recommendation: vendor pinned copies if licences check out. | next |
 | O-42 | Default caps for mini-app stakes: `maxStake` 20 per app and a 50-token daily game-stake cap per user (one day's allowance). Confirm or adjust. | next |
 
 `O-40`, `O-41` and `O-43` closed by `D-66` (owner-declared settlement with admin correction;

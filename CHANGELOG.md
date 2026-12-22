@@ -7,6 +7,11 @@ Versions follow semver once something is deployed.
 
 ### Added
 
+- 2026-12-22 — Deep Fry app specified (`docs/12-deepfry.md`, `FR-79`…`FR-85`, `NFR-22`,
+  `D-69`/`D-70`): composer draft Deep fry action, built-in `deepfry` mini-app matching
+  deepfriedmemes.com (5 sliders, JPEG before/after/both, bulge on by default) plus per-node
+  bulge overrides in a fading popup, and framework launch-input/attach/preview additions.
+
 - 2026-12-22 — Mini-app framework shipped (FR-64…FR-70, D-66/D-67): install/upload with
   manifest validation, sandboxed app serving with CSP, sessions, escrow + settlement
   (minting up to `maxPayout`), ordered actions, private state, storage, "Live now" strip,

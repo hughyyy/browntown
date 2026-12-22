@@ -379,3 +379,28 @@ pot, paid, minted), `miniapp.cancelled`, `miniapp.settlement_failed`.
 
 Each game is a static bundle (manifest, index.html, style.css, app.js, bridge.js from the
 template) with its pure rules in `game.js` so they can be unit-tested with `node --test`.
+
+
+## 15. Addendum (2026-12-22): launch input and returning an image (`docs/12-deepfry.md`)
+
+Built for the Deep Fry app. Supersedes conflicting text above.
+
+- **Manifest permission `attach`** — an app may return one image blob to the host.
+- **Session launch input** — `POST /api/miniapps/:id/sessions {conversationId, input?}` with
+  `input` a JSON object ≤1 KB, stored on `game_sessions.input_json` and returned to the app
+  in `ctx.launch` (opaque to the framework).
+- **Host-supplied launch image** — for apps that edit a draft, the host materialises
+  `ctx.launch.imageDataUrl` (data URL, image MIME only, ≤8 MB) from the draft it already
+  holds; the iframe remains network-less and cookie-less.
+- **Bridge `attach`** (permission `attach`) — `{blob: Blob, caption?}` with image Blob
+  ≤8 MB: the host uploads it through `POST /api/uploads` (`kind=photo`), swaps it into the
+  composer draft (or appends), ends the session (`settled`) and returns `{attachmentId}`.
+  The server re-validates everything as a normal upload; the iframe still never calls the
+  API directly.
+- **Draft preview** — `GET /api/uploads/:id/preview` (session required; only
+  `uploaded_by = caller`, only while `message_id IS NULL`) serves the uploader's own
+  unclaimed draft with `Cache-Control: private, no-store`; other accounts get 404. This is
+  a documented MEDIA extension point (better than making every draft public via
+  `/media/:id`).
+- **Composer** — the draft attachment tray gains a **Deep fry** action for image drafts,
+  opening the `deepfry` built-in session panel with `input: {attachmentId}`.

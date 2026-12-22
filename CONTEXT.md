@@ -59,3 +59,6 @@ One word per concept. Use these names in code, schema, API and UI copy.
 | **Core** | The closed set of always-on modules (auth, conversations, messages, realtime, media, token ledger, observability, infrastructure) that extensions build on and never edit. |
 | **Extension dependency** | An extension id another extension lists in `dependsOn`; it must be enabled to enable the dependent, and disabling it warns (force disables dependents too). |
 | **Disabled extension** | Inert and invisible: routes 404 `extension_disabled`, loops stopped, UI hidden — restorable without a restart. |
+| **Nub (bulge node)** | A draggable point on the fryer canvas that applies a bulge; click to add or remove, right-click for per-node strength/radius overrides. |
+| **Launch input** | The small JSON object a host passes to a mini-app session (`ctx.launch`); the deep fryer gets the draft attachment plus a data-URL image. |
+| **Attach (bridge)** | The `attach` method an app uses to hand an image Blob back to the host, which uploads it as a composer draft. |
