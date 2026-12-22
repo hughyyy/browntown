@@ -10,6 +10,7 @@ import AdminGovernancePage from "./admin/AdminGovernancePage.vue";
 import AdminInvitesPage from "./admin/AdminInvitesPage.vue";
 import AdminLayout from "./admin/AdminLayout.vue";
 import AdminLogsPage from "./admin/AdminLogsPage.vue";
+import AdminMiniAppsPage from "./admin/AdminMiniAppsPage.vue";
 import AdminProvidersPage from "./admin/AdminProvidersPage.vue";
 import AdminUsersPage from "./admin/AdminUsersPage.vue";
 import ChatPage from "./pages/ChatPage.vue";
@@ -57,6 +58,7 @@ export const router = createRouter({
         { path: "functions", name: "admin-functions", component: AdminFunctionsPage },
         { path: "governance", name: "admin-governance", component: AdminGovernancePage },
         { path: "actions", name: "admin-actions", component: AdminActionsPage },
+        { path: "miniapps", name: "admin-miniapps", component: AdminMiniAppsPage },
         { path: "users", name: "admin-users", component: AdminUsersPage },
         { path: "invites", name: "admin-invites", component: AdminInvitesPage },
         { path: "audit", name: "admin-audit", component: AdminAuditPage },
