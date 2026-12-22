@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from "vue-router";
 import { onUnauthorized } from "./api";
 import AdminForbiddenPage from "./admin/AdminForbiddenPage.vue";
+import AdminActionsPage from "./admin/AdminActionsPage.vue";
 import AdminAgentsPage from "./admin/AdminAgentsPage.vue";
 import AdminAuditPage from "./admin/AdminAuditPage.vue";
 import AdminExportPage from "./admin/AdminExportPage.vue";
@@ -55,6 +56,7 @@ export const router = createRouter({
         { path: "providers", name: "admin-providers", component: AdminProvidersPage },
         { path: "functions", name: "admin-functions", component: AdminFunctionsPage },
         { path: "governance", name: "admin-governance", component: AdminGovernancePage },
+        { path: "actions", name: "admin-actions", component: AdminActionsPage },
         { path: "users", name: "admin-users", component: AdminUsersPage },
         { path: "invites", name: "admin-invites", component: AdminInvitesPage },
         { path: "audit", name: "admin-audit", component: AdminAuditPage },

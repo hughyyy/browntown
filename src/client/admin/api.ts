@@ -4,6 +4,8 @@
  * last4}`, and this module never asks for or keeps the plaintext after saving.
  */
 import type {
+  ActionDefinition,
+  ActionParameterSpec,
   FunctionName,
   FunctionSetting,
   ProviderName,
@@ -631,4 +633,87 @@ export async function updateGovernanceSetting(
     json: { key, value },
   });
   return toGovernanceSettings(raw);
+}
+
+// --- action catalogue (`FR-59`, `FR-60`) -----------------------------------
+
+const ACTION_PARAMETER_TYPES: readonly ActionParameterSpec["type"][] = [
+  "user",
+  "conversation",
+  "text",
+  "number",
+  "media",
+  "voice",
+];
+
+function toParameterSpec(value: unknown): ActionParameterSpec | null {
+  const row = asRecord(value);
+  if (row === null) return null;
+  const name = asString(row.name);
+  const type = asString(row.type);
+  if (name === null || type === null) return null;
+  if (!(ACTION_PARAMETER_TYPES as readonly string[]).includes(type)) return null;
+  const spec: ActionParameterSpec = {
+    name,
+    type: type as ActionParameterSpec["type"],
+  };
+  const max = asNumber(row.max);
+  if (max !== null) spec.max = max;
+  if (Object.prototype.hasOwnProperty.call(row, "default")) spec.default = row.default;
+  const kind = asString(row.kind);
+  if (kind !== null) spec.kind = kind;
+  return spec;
+}
+
+function toActionDefinition(value: unknown): ActionDefinition | null {
+  const outer = asRecord(value);
+  if (outer === null) return null;
+  const row = asRecord(outer.action) ?? outer;
+  const id = asNumber(row.id);
+  const kind = asString(row.kind);
+  const label = asString(row.label);
+  const defaultCost = asNumber(row.defaultCost);
+  if (id === null || kind === null || label === null || defaultCost === null) return null;
+  if (typeof row.enabled !== "boolean") return null;
+  const parameters = Array.isArray(row.parameters)
+    ? row.parameters
+        .map(toParameterSpec)
+        .filter((spec): spec is ActionParameterSpec => spec !== null)
+    : [];
+  return {
+    id,
+    kind,
+    label,
+    description: asString(row.description),
+    parameters,
+    defaultCost,
+    enabled: row.enabled,
+  };
+}
+
+export async function listAdminActions(): Promise<ActionDefinition[]> {
+  const raw = await request<unknown>("/api/admin/actions");
+  return unwrapList(raw, ["actions"])
+    .map(toActionDefinition)
+    .filter((action): action is ActionDefinition => action !== null);
+}
+
+export interface AdminActionPatch {
+  label?: string;
+  description?: string | null;
+  defaultCost?: number;
+  enabled?: boolean;
+}
+
+export async function updateAdminAction(
+  id: number,
+  patch: AdminActionPatch,
+): Promise<ActionDefinition> {
+  const raw = await request<unknown>(`/api/admin/actions/${id}`, {
+    method: "PATCH",
+    json: patch,
+  });
+  const action = toActionDefinition(raw);
+  if (action === null) throw new Error("The server's action response was incomplete.");
+  return action;
 }
