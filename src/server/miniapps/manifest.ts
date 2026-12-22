@@ -17,6 +17,7 @@ export const MINIAPP_PERMISSIONS = [
   "settle",
   "storage",
   "state",
+  "attach",
 ] as const satisfies readonly MiniAppPermission[];
 
 const permissionSchema = z.enum(MINIAPP_PERMISSIONS);
@@ -75,7 +76,7 @@ const manifestSchema = z.strictObject({
     .array(permissionSchema)
     .max(MINIAPP_PERMISSIONS.length)
     .refine((value) => new Set(value).size === value.length, "permissions must be unique"),
-  maxStake: z.number().int().min(1).max(50).optional(),
+  maxStake: z.number().int().min(0).max(50).optional(),
   maxPayout: z.number().int().min(0).max(100_000).optional(),
 });
 

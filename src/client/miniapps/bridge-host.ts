@@ -21,12 +21,25 @@ import type {
 import type { DirectoryUser, AccountKind } from "../directory/types";
 import { ApiError, request } from "../api";
 import { ensureFlair } from "../chat/governance";
+import { uploadFile, UploadFailure } from "../chat/media";
 import { conversationTitle } from "../chat/present";
 import { useChat } from "../chat/store";
-import type { ConversationSummary } from "../chat/types";
+import type { ConversationSummary, DraftAttachment } from "../chat/types";
+import {
+  applyDraftAttachment,
+  fetchDraftPreview,
+  getDraftLocalBlob,
+} from "../chat/draft-bridge";
 import { useSession } from "../session";
 import { useTheme } from "../theme/useTheme";
 import * as miniApi from "./api";
+import {
+  attachmentIdFromInput,
+  attachGateFailure,
+  uploadAttachedImage,
+  validateAttachBlob,
+} from "./attach";
+import { materializeImageDataUrl } from "./launch-image";
 import { refreshSessions } from "./store";
 
 const MAX_STATE_BYTES = 4_096;
@@ -344,7 +357,7 @@ export class MiniAppBridgeHost {
     void this.dispatch(method, params).then(
       (result) => {
         this.respondOk(id, result);
-        if (method === "close") {
+        if (method === "close" || method === "attach") {
           window.setTimeout(() => {
             if (!this.disposed) this.onClose?.();
           }, 0);
@@ -392,6 +405,9 @@ export class MiniAppBridgeHost {
       case "storage.set":
         this.requirePermission("storage");
         return this.callStorageSet(params);
+      case "attach":
+        this.requirePermission("attach");
+        return this.callAttach(params);
       case "close":
         return { ok: true };
       default:
@@ -435,9 +451,10 @@ export class MiniAppBridgeHost {
     const summary = this.conversationSummary();
     const me = useSession().me.value;
     if (me === null) throw new BridgeError("unauthorized", "Not signed in.");
-    const [members, viewerFlair] = await Promise.all([
+    const [members, viewerFlair, launch] = await Promise.all([
       buildMembers(summary),
       effectiveFlair(me.user.id),
+      this.buildLaunch(session),
     ]);
     return {
       sessionId: this.sessionId,
@@ -457,7 +474,49 @@ export class MiniAppBridgeHost {
       theme: this.buildTheme(),
       day: new Date().toISOString().slice(0, 10),
       limits: { maxStake: session.maxStake },
+      launch,
     };
+  }
+
+  /**
+   * `ctx.launch`: the session input object (opaque to the framework) plus, for
+   * a draft-editing app whose input names an `attachmentId`, `imageDataUrl` /
+   * `imageMime` materialised by the host (`docs/09-miniapps.md` §15).
+   */
+  private async buildLaunch(session: GameSessionView): Promise<Record<string, unknown>> {
+    const raw = session.input;
+    const launch: Record<string, unknown> =
+      typeof raw === "object" && raw !== null && !Array.isArray(raw)
+        ? { ...(raw as Record<string, unknown>) }
+        : {};
+    const attachmentId = attachmentIdFromInput(raw);
+    if (attachmentId === null) return launch;
+    try {
+      let mime: string | null = null;
+      let dataUrl: string | null = null;
+      const local = await getDraftLocalBlob(this.conversationId, attachmentId);
+      if (local !== null) {
+        dataUrl = await materializeImageDataUrl(local);
+        if (dataUrl !== null) mime = local.type;
+      }
+      if (dataUrl === null) {
+        const preview = await fetchDraftPreview(attachmentId);
+        if (preview !== null) {
+          dataUrl = await materializeImageDataUrl(preview);
+          if (dataUrl !== null) mime = preview.type;
+        }
+      }
+      if (dataUrl !== null) {
+        launch.imageDataUrl = dataUrl;
+        if (mime !== null) {
+          const normalized = (mime.split(";")[0] ?? "").trim().toLowerCase();
+          if (normalized !== "") launch.imageMime = normalized;
+        }
+      }
+    } catch {
+      // An unreadable/absent draft simply omits imageDataUrl.
+    }
+    return launch;
   }
 
   private async callBalance(params: Record<string, unknown>): Promise<unknown> {
@@ -652,6 +711,47 @@ export class MiniAppBridgeHost {
       params.value,
     );
     return { ok: true };
+  }
+
+  private async callAttach(params: Record<string, unknown>): Promise<unknown> {
+    const session = await this.openPlayerSession();
+    const gate = attachGateFailure(this.permissions.has("attach"), session.status);
+    if (gate !== null) throw new BridgeError(gate.code, gate.message);
+    if (session.ownerId !== this.viewerId()) {
+      throw new BridgeError("not_owner", "Only the session owner can attach.");
+    }
+    if ("caption" in params && params.caption !== undefined) {
+      if (typeof params.caption !== "string" || [...params.caption].length > 8_000) {
+        throw new BridgeError(
+          "validation",
+          "caption must be a string of at most 8000 characters.",
+        );
+      }
+    }
+    const validated = await validateAttachBlob(params.blob);
+    if (!validated.ok) throw new BridgeError(validated.code, validated.message);
+    let attachment: DraftAttachment;
+    try {
+      attachment = await uploadAttachedImage(validated.blob, uploadFile);
+    } catch (cause) {
+      if (cause instanceof UploadFailure) {
+        throw new BridgeError(
+          cause.code !== "" ? cause.code : `http_${cause.status}`,
+          cause.message,
+        );
+      }
+      throw cause;
+    }
+    const completed = await miniApi.completeMiniAppSession(this.sessionId);
+    applyDraftAttachment(
+      this.conversationId,
+      attachmentIdFromInput(session.input),
+      attachment,
+      validated.blob,
+    );
+    this.applySession(completed);
+    void refreshSessions(this.conversationId);
+    return { attachmentId: attachment.id };
   }
 
   private respondOk(id: string, result: unknown): void {

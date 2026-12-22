@@ -51,6 +51,18 @@ test("parseManifest rejects invalid ids, names, versions and paths", () => {
   assert.throws(() => parseManifest({ ...base, icon: "icon.gif" }));
 });
 
+test("parseManifest accepts the attach permission and zero maxStake", () => {
+  const parsed = parseManifest({
+    ...base,
+    permissions: ["members", "attach"],
+    maxStake: 0,
+    maxPayout: 0,
+  });
+  assert.deepEqual(parsed.permissions, ["members", "attach"]);
+  assert.equal(parsed.maxStake, 0);
+  assert.equal(parsed.maxPayout, 0);
+});
+
 test("parseManifest rejects bad player bounds, permissions and limits", () => {
   assert.throws(() => parseManifest({ ...base, players: { min: 0, max: 2 } }));
   assert.throws(() => parseManifest({ ...base, players: { min: 1, max: 11 } }));
@@ -58,7 +70,7 @@ test("parseManifest rejects bad player bounds, permissions and limits", () => {
   assert.throws(() => parseManifest({ ...base, players: { min: 1.5, max: 2 } }));
   assert.throws(() => parseManifest({ ...base, permissions: ["members", "root"] }));
   assert.throws(() => parseManifest({ ...base, permissions: ["members", "members"] }));
-  assert.throws(() => parseManifest({ ...base, maxStake: 0 }));
+  assert.throws(() => parseManifest({ ...base, maxStake: -1 }));
   assert.throws(() => parseManifest({ ...base, maxStake: 51 }));
   assert.throws(() => parseManifest({ ...base, maxStake: 2.5 }));
   assert.throws(() => parseManifest({ ...base, maxPayout: -1 }));

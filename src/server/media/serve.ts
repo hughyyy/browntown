@@ -26,7 +26,7 @@ import type { AttachmentKind } from "../../shared/types.js";
 import { caller } from "../auth/guard.js";
 import { AppError } from "../errors.js";
 import { emitEvent } from "../observability/events.js";
-import { findServableAttachment } from "./attachments.js";
+import { findOwnDraftPreview, findServableAttachment } from "./attachments.js";
 
 /** The cache header every media response carries (`docs/02` §7.2). */
 const MEDIA_CACHE_CONTROL = "private, max-age=31536000, immutable";
@@ -170,6 +170,32 @@ export function registerServeRoutes(app: FastifyInstance): void {
         reply.header("content-length", length);
         return reply.send(Readable.from(sliceStream(object.stream, range.start, length)));
       }
+      return reply.send(object.stream);
+    },
+  );
+
+  // `GET /api/uploads/:id/preview` — the uploader's own unclaimed image draft
+  // (`docs/09-miniapps.md` §15, `docs/12-deepfry.md` §4.2). It exists for the
+  // mini-app host to materialise `ctx.launch.imageDataUrl`; every other row or
+  // caller gets 404, exactly like `/media/:id` does for drafts.
+  app.get<{ Params: { id: string } }>(
+    "/api/uploads/:id/preview",
+    async (request, reply) => {
+      const viewer = caller(request);
+      const rawId = request.params.id;
+      if (!/^\d{1,15}$/.test(rawId)) throw notFound();
+      const draft = findOwnDraftPreview(app.db, Number(rawId), viewer.id);
+      if (draft === undefined) throw notFound();
+      const object = await app.media.openMedia(draft.storageKey);
+      if (object === null) {
+        request.log.error({ attachmentId: draft.id }, "draft preview file missing");
+        throw notFound();
+      }
+      reply
+        .header("content-type", object.mime)
+        .header("cache-control", "private, no-store")
+        .header("x-content-type-options", "nosniff")
+        .header("content-length", object.size);
       return reply.send(object.stream);
     },
   );

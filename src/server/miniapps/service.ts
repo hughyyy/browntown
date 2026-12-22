@@ -30,6 +30,7 @@ import { prepareBundle, removeBundle, writeBundle } from "./store.js";
 export const MAX_OPEN_SESSIONS = 5;
 export const MAX_POT_FACTOR = 10;
 export const MAX_STATE_BYTES = 4 * 1024;
+export const MAX_SESSION_INPUT_BYTES = 1024;
 export const MAX_PRIVATE_STATE_BYTES = 2 * 1024;
 export const MAX_ACTION_TYPE_CHARS = 32;
 export const MAX_ACTION_PAYLOAD_BYTES = 2 * 1024;
@@ -64,6 +65,7 @@ interface SessionRow {
   conversation_id: number;
   owner_id: number;
   status: GameSessionStatus;
+  input_json: string | null;
   state_blob: string | null;
   state_version: number;
   action_seq: number;
@@ -246,6 +248,35 @@ function parseStoredJson(text: string | null): unknown | null {
   }
 }
 
+function parseStoredInput(text: string | null): Record<string, unknown> | null {
+  const parsed = parseStoredJson(text);
+  return isPlainRecord(parsed) ? parsed : null;
+}
+
+function serializeSessionInput(input: unknown): string | null {
+  if (input === undefined) return null;
+  if (!isPlainRecord(input)) {
+    throw new AppError("invalid_input", "input must be a JSON object", 400);
+  }
+  let serialized: string | undefined;
+  try {
+    serialized = JSON.stringify(input);
+  } catch {
+    throw new AppError("invalid_input", "input must be a JSON object", 400);
+  }
+  if (typeof serialized !== "string") {
+    throw new AppError("invalid_input", "input must be a JSON object", 400);
+  }
+  if (Buffer.byteLength(serialized, "utf8") > MAX_SESSION_INPUT_BYTES) {
+    throw new AppError(
+      "input_too_large",
+      `input may be at most ${MAX_SESSION_INPUT_BYTES} bytes`,
+      400,
+    );
+  }
+  return serialized;
+}
+
 function parseStoredPayouts(text: string | null): GamePayout[] | null {
   if (text === null) return null;
   try {
@@ -297,6 +328,7 @@ function sessionView(db: Db, session: SessionRow, viewerId: number | null): Game
     conversationId: session.conversation_id,
     ownerId: session.owner_id,
     status: session.status,
+    input: parseStoredInput(session.input_json),
     players,
     pot: session.pot,
     maxStake: session.max_stake,
@@ -600,6 +632,8 @@ export function deleteApp(
 export interface SessionOptions {
   now?: number;
   logger?: EventLogger;
+  /** Validated launch input (`input_json`, ≤1 KB JSON object). */
+  input?: unknown;
 }
 
 export function openSession(
@@ -614,6 +648,7 @@ export function openSession(
   assertConversationMember(db, conversationId, userId);
   const app = loadApp(db, appId);
   assertAppUsable(db, app, conversationId);
+  const inputJson = serializeSessionInput(options.input);
 
   const sessionId = db.transaction(() => {
     const open = db.get<{ n: number }>(
@@ -631,12 +666,13 @@ export function openSession(
     }
     const inserted = db.run(
       `INSERT INTO game_sessions
-         (app_id, conversation_id, owner_id, status, pot, max_stake, max_payout,
+         (app_id, conversation_id, owner_id, status, input_json, pot, max_stake, max_payout,
           created_at, updated_at)
-       VALUES (?, ?, ?, 'open', 0, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, 'open', ?, 0, ?, ?, ?, ?)`,
       appId,
       conversationId,
       userId,
+      inputJson,
       app.max_stake,
       app.max_payout,
       now,
@@ -1202,6 +1238,81 @@ export function settle(
     pot: outcome.pot,
     paid: outcome.paid,
     minted: outcome.minted,
+  });
+  broadcastSession(db, hub, sessionId);
+  return sessionView(db, loadSession(db, sessionId), userId);
+}
+
+/**
+ * Ends a zero-stake editing session with status `settled` and no ledger
+ * movement (`docs/09-miniapps.md` §15). Used by the host after a successful
+ * `attach`; a session with any pot or staked player must use normal settle or
+ * cancel so tokens are not bypassed.
+ */
+export function completeSession(
+  db: Db,
+  hub: Hub,
+  userId: number,
+  sessionId: number,
+  options: SessionOptions = {},
+): GameSessionView {
+  const now = options.now ?? Date.now();
+  const session = loadSession(db, sessionId);
+  assertConversationMember(db, session.conversation_id, userId);
+  if (session.owner_id !== userId) {
+    throw new AppError("not_owner", "Only the session owner can complete this session", 403);
+  }
+  const manifest = appManifest(loadApp(db, session.app_id));
+  requirePermission(manifest, "attach");
+  if (session.status !== "open") {
+    if (session.status === "settled") {
+      throw new AppError("already_settled", "This session is already settled", 409);
+    }
+    throw new AppError("session_closed", "This session is closed", 409);
+  }
+
+  db.transaction(() => {
+    const current = loadSession(db, sessionId);
+    if (current.status !== "open") {
+      if (current.status === "settled") {
+        throw new AppError("already_settled", "This session is already settled", 409);
+      }
+      throw new AppError("session_closed", "This session is closed", 409);
+    }
+    const staked =
+      db.get<{ total: number | null }>(
+        `SELECT SUM(staked) AS total FROM game_players WHERE session_id = ?`,
+        sessionId,
+      )?.total ?? 0;
+    if (current.pot !== 0 || staked !== 0) {
+      throw new AppError(
+        "session_has_stakes",
+        "Only a session with no stakes can be completed this way",
+        409,
+      );
+    }
+    const updated = db.run(
+      `UPDATE game_sessions
+          SET status = 'settled', payouts_json = '[]', minted = 0, settled_by = ?,
+              settled_at = ?, updated_at = ?
+        WHERE id = ? AND status = 'open'`,
+      userId,
+      now,
+      now,
+      sessionId,
+    );
+    if (updated.changes !== 1) {
+      throw new AppError("already_settled", "This session is already settled", 409);
+    }
+  });
+
+  emitEvent(options.logger, "miniapp.settled", {
+    sessionId,
+    appId: session.app_id,
+    conversationId: session.conversation_id,
+    pot: 0,
+    paid: 0,
+    minted: 0,
   });
   broadcastSession(db, hub, sessionId);
   return sessionView(db, loadSession(db, sessionId), userId);
