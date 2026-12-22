@@ -8,6 +8,7 @@
  *   POST /api/uploads                                   media/uploads.ts
  *   POST /api/uploads/gif-url                           media/uploads.ts
  *   POST /api/attachments/:id/transcription/retry       media/transcriptions.ts
+ *   GET  /api/uploads/:id/preview  (uploader's own unclaimed draft image, no-store)
  *   GET  /media/:id[?size=thumb]  (membership-checked, Range, private cache)
  *
  * Every route runs AUTH's `originGuard` + `requireUser`, exactly as the other

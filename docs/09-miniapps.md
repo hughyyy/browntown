@@ -65,7 +65,7 @@ Validation on install (all fields checked, unknown fields rejected):
 | Rule | Value |
 |------|-------|
 | Bundle | zip only, ≤2 MB uncompressed, ≤50 files, no symlinks, no path traversal; allowed file types: `.html .js .mjs .css .json .svg .png .jpg .webp .woff2 .txt` |
-| `permissions` | subset of `members`, `stake`, `settle`, `storage`, `state`; each enables the matching bridge methods |
+| `permissions` | subset of `members`, `stake`, `settle`, `storage`, `state`, `attach`; each enables the matching bridge methods |
 | `players` | integer bounds; `max` ≤ number of channel members at launch is enforced at session time |
 | `id` | unique; re-upload replaces the bundle only while no session is open |
 
@@ -386,21 +386,39 @@ template) with its pure rules in `game.js` so they can be unit-tested with `node
 Built for the Deep Fry app. Supersedes conflicting text above.
 
 - **Manifest permission `attach`** — an app may return one image blob to the host.
+  `maxStake: 0` is accepted for mini-apps that never touch the ledger (Deep Fryer uses
+  `maxStake: 0, maxPayout: 0`).
 - **Session launch input** — `POST /api/miniapps/:id/sessions {conversationId, input?}` with
-  `input` a JSON object ≤1 KB, stored on `game_sessions.input_json` and returned to the app
-  in `ctx.launch` (opaque to the framework).
-- **Host-supplied launch image** — for apps that edit a draft, the host materialises
-  `ctx.launch.imageDataUrl` (data URL, image MIME only, ≤8 MB) from the draft it already
-  holds; the iframe remains network-less and cookie-less.
-- **Bridge `attach`** (permission `attach`) — `{blob: Blob, caption?}` with image Blob
-  ≤8 MB: the host uploads it through `POST /api/uploads` (`kind=photo`), swaps it into the
-  composer draft (or appends), ends the session (`settled`) and returns `{attachmentId}`.
-  The server re-validates everything as a normal upload; the iframe still never calls the
-  API directly.
+  `input` a JSON object ≤ 1 KB (UTF-8 serialised `JSON.stringify`); arrays, scalars and
+  `null` are rejected with 400 `invalid_input`, oversize with 400 `input_too_large`. Stored
+  on `game_sessions.input_json` (migration `013`), included as `session.input` on every
+  session view and returned to the app in `ctx.launch` (opaque to the framework).
+- **Host-supplied launch image** — when `input.attachmentId` names one of the composer's
+  image drafts, the host materialises `ctx.launch` as `{...input, imageDataUrl, imageMime}`
+  (data URL, image MIME only, blob and resulting data URL ≤ 8 MB) from the local draft blob
+  when present, otherwise `GET /api/uploads/:id/preview`; the iframe remains network-less
+  and cookie-less.
+- **Bridge `attach`** (permission `attach`) — `{blob: Blob, caption?}` with a JPEG/PNG/WebP
+  image Blob ≤ 8 MB (host re-validates MIME, magic bytes, size and open session; the app
+  must be the joined session owner): the host uploads it through `POST /api/uploads`
+  (`kind=photo`), swaps it into the composer draft (or appends when the source is gone),
+  ends the session (`settled`, no ledger movement), closes the panel and returns
+  `{attachmentId}`. The server re-validates everything as a normal upload; the iframe still
+  never calls the API directly.
+- **Ending an attach session** — `POST /api/miniapps/sessions/:id/complete` (owner only,
+  manifest `attach`, session open and with pot 0 / no stakes) marks the session `settled`
+  with empty payouts and no token ledger rows; any other state answers `forbidden` (403),
+  `session_has_stakes` (409), `already_settled` (409) or `session_closed` (409). The host
+  calls it from the `attach` handler after the upload succeeds. Sessions with stakes still
+  settle or cancel through the normal paths.
 - **Draft preview** — `GET /api/uploads/:id/preview` (session required; only
-  `uploaded_by = caller`, only while `message_id IS NULL`) serves the uploader's own
-  unclaimed draft with `Cache-Control: private, no-store`; other accounts get 404. This is
-  a documented MEDIA extension point (better than making every draft public via
-  `/media/:id`).
-- **Composer** — the draft attachment tray gains a **Deep fry** action for image drafts,
-  opening the `deepfry` built-in session panel with `input: {attachmentId}`.
+  `uploaded_by = caller`, only while `message_id IS NULL`, image/GIF draft only) serves the
+  uploader's own unclaimed draft bytes with `Content-Type: image/...`,
+  `Cache-Control: private, no-store` and `X-Content-Type-Options: nosniff`; every other
+  caller, claimed row or non-image draft gets 404. This is a documented MEDIA extension
+  point (better than making every draft public via `/media/:id`).
+- **Composer** — the draft attachment tray gains a **Deep fry** action on image drafts,
+  opening the `deepfry` built-in session panel with `input: {attachmentId}`. The action is
+  hidden when `deepfry` is absent/disabled; a failed launch shows a quiet dismissible error.
+  The existing Send path is unchanged; the source draft is replaced by the returned
+  attachment (caption preserved) or appended when it is no longer in the tray.

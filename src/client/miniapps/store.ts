@@ -146,8 +146,9 @@ export function closeActivePanel(): void {
 export async function launchMiniApp(
   appId: string,
   conversationId: number,
+  input?: Record<string, unknown>,
 ): Promise<GameSessionView> {
-  const session = await api.openMiniAppSession(appId, conversationId);
+  const session = await api.openMiniAppSession(appId, conversationId, input);
   activePanel.value = {
     sessionId: session.id,
     conversationId: session.conversationId,

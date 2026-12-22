@@ -36,10 +36,15 @@ export async function listMiniApps(conversationId: number): Promise<MiniAppView[
 export async function openMiniAppSession(
   appId: string,
   conversationId: number,
+  input?: Record<string, unknown>,
 ): Promise<GameSessionView> {
+  const json: { conversationId: number; input?: Record<string, unknown> } = {
+    conversationId,
+  };
+  if (input !== undefined) json.input = input;
   const answer = await request<{ session: GameSessionView }>(
     `${miniAppPath(appId)}/sessions`,
-    { method: "POST", json: { conversationId } },
+    { method: "POST", json },
   );
   return answer.session;
 }
@@ -115,6 +120,16 @@ export async function settleMiniAppSession(
   const answer = await request<{ session: GameSessionView }>(
     `${sessionPath(sessionId)}/settle`,
     { method: "POST", json: { payouts } },
+  );
+  return answer.session;
+}
+
+export async function completeMiniAppSession(
+  sessionId: number,
+): Promise<GameSessionView> {
+  const answer = await request<{ session: GameSessionView }>(
+    `${sessionPath(sessionId)}/complete`,
+    { method: "POST", json: {} },
   );
   return answer.session;
 }

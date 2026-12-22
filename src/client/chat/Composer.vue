@@ -8,8 +8,9 @@
  * the conversation's members, a character counter from 7,500, and a disabled
  * state that names the channel rule blocking posting.
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import type { MiniAppView } from "../../shared/types";
+import { ApiError } from "../api";
 import LiveSessionsStrip from "../miniapps/LiveSessionsStrip.vue";
 import {
   appsByConversation,
@@ -26,6 +27,8 @@ import EmojiPicker from "./EmojiPicker.vue";
 import GifPanel from "./GifPanel.vue";
 import Icon from "./Icon.vue";
 import VoiceRecorder from "./VoiceRecorder.vue";
+import { registerComposerDraftHost } from "./draft-bridge";
+import { isDeepFryableDraft, swapDraftAttachment } from "./draft-swap";
 import { uploadFile, uploadGifUrl, UploadFailure } from "./media";
 import type { ConversationSummary, DraftAttachment, KnownPerson } from "./types";
 import { useChat } from "./store";
@@ -53,9 +56,14 @@ const miniAppsOpen = ref(false);
 const openingAppId = ref<string | null>(null);
 const miniAppOpenError = ref<string | null>(null);
 const recorderOpen = ref(false);
+const deepFryOpeningId = ref<number | null>(null);
+const deepFryError = ref<string | null>(null);
 
 const miniAppsOptions = computed<MiniAppView[]>(() =>
   (appsByConversation[props.summary.id] ?? []).filter((app) => app.enabled),
+);
+const deepFryApp = computed<MiniAppView | undefined>(() =>
+  miniAppsOptions.value.find((app) => app.id === "deepfry"),
 );
 const miniAppsLoading = computed(() => appsLoading[props.summary.id] === true);
 const miniAppsDisplayError = computed(
@@ -68,6 +76,8 @@ const fileInput = ref<HTMLInputElement | null>(null);
 const dropActive = ref(false);
 const composing = ref(false);
 let recordingTimer = 0;
+const localBlobs = new Map<number, Blob>();
+let releaseDraftHost: (() => void) | null = null;
 
 const mentionOpen = ref(false);
 const mentionItems = ref<KnownPerson[]>([]);
@@ -216,6 +226,27 @@ function onDocumentKeydown(event: KeyboardEvent): void {
 onMounted(() => {
   document.addEventListener("pointerdown", onDocumentPointerDown, true);
   document.addEventListener("keydown", onDocumentKeydown);
+  releaseDraftHost = registerComposerDraftHost({
+    conversationId: () => props.summary.id,
+    blobOf: (attachmentId) => localBlobs.get(attachmentId) ?? null,
+    localUrlOf: (attachmentId) =>
+      attachments.value.find((draft) => draft.id === attachmentId)?.localUrl ?? null,
+    applyAttachment: (sourceId, attachment, blob) => {
+      const localUrl =
+        blob !== null &&
+        typeof URL !== "undefined" &&
+        typeof URL.createObjectURL === "function"
+          ? URL.createObjectURL(blob)
+          : null;
+      const result = swapDraftAttachment(attachments.value, sourceId, attachment, localUrl);
+      if (result.removed !== null) {
+        revoke(result.removed);
+        localBlobs.delete(result.removed.id);
+      }
+      if (blob !== null) localBlobs.set(attachment.id, blob);
+      attachments.value = result.drafts;
+    },
+  });
 });
 
 onBeforeUnmount(() => {
@@ -223,6 +254,9 @@ onBeforeUnmount(() => {
   document.removeEventListener("keydown", onDocumentKeydown);
   window.clearInterval(recordingTimer);
   recordingTimer = 0;
+  releaseDraftHost?.();
+  releaseDraftHost = null;
+  localBlobs.clear();
   for (const attachment of attachments.value) revoke(attachment);
 });
 
@@ -270,6 +304,7 @@ async function addFiles(files: File[]): Promise<void> {
       const draft = await uploadFile(file, kind, (fraction) => {
         uploadFraction.value = fraction;
       });
+      localBlobs.set(draft.id, file);
       attachments.value = [
         ...attachments.value,
         { ...draft, localUrl: URL.createObjectURL(file) },
@@ -336,6 +371,7 @@ function onGifAdded(draft: DraftAttachment, localUrl: string | null): void {
 
 function removeAttachment(attachment: DraftAttachment): void {
   revoke(attachment);
+  localBlobs.delete(attachment.id);
   attachments.value = attachments.value.filter((entry) => entry.id !== attachment.id);
 }
 
@@ -474,6 +510,49 @@ async function launchMiniAppFromMenu(app: MiniAppView): Promise<void> {
   }
 }
 
+/** Loads the mini-app list once an image draft can offer Deep fry. */
+watch(
+  () => [props.summary.id, attachments.value.some((draft) => isDeepFryableDraft(draft))] as const,
+  ([conversationId, hasImage]) => {
+    if (hasImage) void ensureApps(conversationId).catch(() => undefined);
+  },
+  { immediate: true },
+);
+
+/** Opens the built-in Deep Fryer session on one image draft (FR-79). */
+async function deepFryDraft(draft: DraftAttachment): Promise<void> {
+  if (!isDeepFryableDraft(draft) || deepFryOpeningId.value !== null) return;
+  deepFryOpeningId.value = draft.id;
+  deepFryError.value = null;
+  try {
+    const apps = await ensureApps(props.summary.id).catch(() => null);
+    const available = (
+      apps ?? appsByConversation[props.summary.id] ?? []
+    ).some((app) => app.id === "deepfry" && app.enabled);
+    if (!available) {
+      deepFryError.value = "The Deep Fryer isn't available in this conversation.";
+      announce(deepFryError.value);
+      return;
+    }
+    await launchMiniApp("deepfry", props.summary.id, { attachmentId: draft.id });
+  } catch (cause) {
+    if (
+      cause instanceof ApiError &&
+      (cause.status === 404 || cause.code === "app_disabled" || cause.code === "app_not_allowed")
+    ) {
+      deepFryError.value = "The Deep Fryer isn't available right now.";
+    } else {
+      deepFryError.value =
+        cause instanceof Error && cause.message !== ""
+          ? cause.message
+          : "The Deep Fryer couldn't start.";
+    }
+    announce(deepFryError.value);
+  } finally {
+    deepFryOpeningId.value = null;
+  }
+}
+
 function openRecorder(): void {
   closePopovers();
   recorderOpen.value = true;
@@ -534,6 +613,16 @@ const counterLabel = computed(
             @click="removeAttachment(attachment)"
           >
             ×
+          </button>
+          <button
+            v-if="isDeepFryableDraft(attachment) && deepFryApp !== undefined"
+            type="button"
+            class="composer__attachment-fry"
+            :disabled="deepFryOpeningId !== null || openingAppId !== null"
+            :aria-label="`Deep fry image ${attachment.id}`"
+            @click="deepFryDraft(attachment)"
+          >
+            {{ deepFryOpeningId === attachment.id ? "Frying…" : "Deep fry" }}
           </button>
         </div>
         <div v-if="busyAttachments" class="composer__uploading" role="status">
@@ -645,7 +734,7 @@ const counterLabel = computed(
         </button>
       </div>
 
-      <div v-if="showCounter || uploadError !== null" class="composer__meta">
+      <div v-if="showCounter || uploadError !== null || deepFryError !== null" class="composer__meta">
         <span v-if="showCounter" class="composer__counter" :class="{ 'composer__counter--over': overLimit }">
           <span aria-hidden="true">{{ counterLabel }}</span>
           <span class="visually-hidden">
@@ -655,6 +744,10 @@ const counterLabel = computed(
         <p v-if="uploadError !== null" class="composer__error" role="alert">
           {{ uploadError }}
           <button type="button" class="composer__dismiss" @click="uploadError = null">Dismiss</button>
+        </p>
+        <p v-if="deepFryError !== null" class="composer__error" role="alert">
+          {{ deepFryError }}
+          <button type="button" class="composer__dismiss" @click="deepFryError = null">Dismiss</button>
         </p>
       </div>
 
@@ -833,6 +926,33 @@ const counterLabel = computed(
 
 .composer__attachment-remove:hover {
   background: var(--err-soft);
+}
+
+.composer__attachment-fry {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  left: 2px;
+  padding: 1px 2px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--overlay);
+  color: var(--text);
+  font: inherit;
+  font-size: 10px;
+  line-height: 1.2;
+  text-align: center;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.composer__attachment-fry:hover:not(:disabled) {
+  background: var(--surface-1);
+}
+
+.composer__attachment-fry:disabled {
+  opacity: 0.6;
+  cursor: default;
 }
 
 .composer__uploading {

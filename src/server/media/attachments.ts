@@ -101,6 +101,38 @@ export function findServableAttachment(
   };
 }
 
+/** The caller's own unclaimed image draft, for `GET /api/uploads/:id/preview`. */
+export interface OwnDraftPreview {
+  id: number;
+  storageKey: string;
+  mime: string;
+}
+
+/**
+ * Looks up an image draft belonging to `uploaderId` that no message has claimed
+ * yet. Any other row (someone else's, claimed, non-image, missing) is
+ * indistinguishable from absent and answers 404 at the route.
+ */
+export function findOwnDraftPreview(
+  db: Db,
+  id: number,
+  uploaderId: number,
+): OwnDraftPreview | undefined {
+  const row = db.get<{ id: number; storage_key: string; mime: string }>(
+    `SELECT id, storage_key, mime
+       FROM attachments
+      WHERE id = ?
+        AND uploaded_by = ?
+        AND message_id IS NULL
+        AND kind IN ('image', 'gif')
+        AND mime LIKE 'image/%'`,
+    id,
+    uploaderId,
+  );
+  if (row === undefined) return undefined;
+  return { id: row.id, storageKey: row.storage_key, mime: row.mime };
+}
+
 /** `/media/<id>` — the only address a client ever sees for stored bytes. */
 export function attachmentUrl(id: number): string {
   return `/media/${id}`;

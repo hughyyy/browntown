@@ -128,14 +128,16 @@ launch/return plumbing to the mini-app framework.
    {attachmentId}}`; the server stores `input_json` on the session (≤1 KB).
 3. The host opens the session panel; before creating the iframe it fetches the draft image
    bytes it already has (local blob or `GET /api/uploads/:id/preview` — see §4.2) and puts
-   `dataUrl` in the bridge `ctx.launch` payload (`{attachmentId, mime, dataUrl}`; cap 8 MB,
-   MIME image/* only).
-4. The app loads the image from `ctx.launch.dataUrl`, renders, and on **Send to chat** sends
-   the canvas blob through `host.call("attach", { blob })`.
-5. The host uploads the blob as a normal `photo` draft (`POST /api/uploads`), replaces the
-   original draft in the composer with the returned attachment id (or appends), closes the
-   panel, and the user sends the message (optionally with a caption). The fryer session ends
-   (settled or cancelled) once the host has the blob; no tokens involved.
+   `imageDataUrl` in the bridge `ctx.launch` payload (`{...input, imageDataUrl, imageMime}`
+   i.e. `{attachmentId, imageDataUrl, imageMime}`; blob and data URL cap 8 MB, MIME image/*
+   only).
+4. The app loads the image from `ctx.launch.imageDataUrl`, renders, and on **Send to chat**
+   sends the canvas blob through `host.call("attach", { blob })`.
+5. The host uploads the blob as a normal `photo` draft (`POST /api/uploads`), completes the
+   session (`POST /api/miniapps/sessions/:id/complete` → `settled`, no ledger rows),
+   replaces the original draft in the composer with the returned attachment id (or appends),
+   closes the panel, and the user sends the message (optionally with a caption). No tokens
+   are involved.
 6. Cancelling/closing the panel leaves the composer draft as it was.
 
 ### 3.4 Per-node override model (pure, in `fry.js`)

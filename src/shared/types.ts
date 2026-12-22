@@ -298,7 +298,13 @@ export interface PinnedMessageView {
 
 // --- mini-apps (FR-64…FR-74, D-66, D-67) -----------------------------------
 
-export type MiniAppPermission = "members" | "stake" | "settle" | "storage" | "state";
+export type MiniAppPermission =
+  | "members"
+  | "stake"
+  | "settle"
+  | "storage"
+  | "state"
+  | "attach";
 
 export interface MiniAppPlayers {
   min: number;
@@ -361,6 +367,8 @@ export interface GameSessionView {
   conversationId: ConversationId;
   ownerId: UserId;
   status: GameSessionStatus;
+  /** Launch input supplied when the session opened (`input_json`, ≤1 KB, opaque). */
+  input: Record<string, unknown> | null;
   players: GamePlayerView[];
   pot: number;
   maxStake: number;

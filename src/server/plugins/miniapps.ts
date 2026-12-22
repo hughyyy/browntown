@@ -6,9 +6,9 @@
  * Registered with **no prefix**; declares:
  *   GET    /api/miniapps
  *   GET    /api/miniapps/sessions
- *   POST   /api/miniapps/:id/sessions
+ *   POST   /api/miniapps/:id/sessions              (optional launch `input`, ≤1 KB object)
  *   GET    /api/miniapps/sessions/:id
- *   POST   /api/miniapps/sessions/:id/join|stake|state|state/private|actions|settle|cancel
+ *   POST   /api/miniapps/sessions/:id/join|stake|state|state/private|actions|settle|complete|cancel
  *   GET    /api/miniapps/:appId/storage
  *   PUT    /api/miniapps/:appId/storage
  *   GET    /api/admin/miniapps
@@ -34,6 +34,7 @@ import { MINIAPP_ID_PATTERN } from "../miniapps/manifest.js";
 import {
   appendAction,
   cancel,
+  completeSession,
   deleteApp,
   getSession,
   installUploaded,
@@ -115,8 +116,9 @@ const requiredUnknown = z.custom<unknown>(
   "field is required",
 );
 
-const conversationIdBody = z.strictObject({
+const createSessionBody = z.strictObject({
   conversationId: z.number().int().positive(),
+  input: z.unknown().optional(),
 });
 
 const listAppsQuery = z.object({
@@ -243,14 +245,14 @@ const miniappsPlugin: FastifyPluginAsync = async (app) => {
     { preHandler: requireUser },
     async (request, reply) => {
       const current = caller(request);
-      const body = conversationIdBody.parse(request.body);
+      const body = createSessionBody.parse(request.body);
       const session = openSession(
         app.db,
         app.hub,
         current.id,
         request.params.id,
         body.conversationId,
-        { logger: app.log },
+        { logger: app.log, input: body.input },
       );
       return reply.code(201).send({ session });
     },
@@ -361,6 +363,19 @@ const miniappsPlugin: FastifyPluginAsync = async (app) => {
           body.payouts,
           { logger: app.log },
         ),
+      };
+    },
+  );
+
+  app.post<{ Params: { id: string } }>(
+    "/api/miniapps/sessions/:id/complete",
+    { preHandler: requireUser },
+    async (request) => {
+      const current = caller(request);
+      return {
+        session: completeSession(app.db, app.hub, current.id, routeId(request.params.id), {
+          logger: app.log,
+        }),
       };
     },
   );
