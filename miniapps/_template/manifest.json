@@ -1,0 +1,11 @@
+{
+  "id": "my-app",
+  "name": "My App",
+  "version": "0.1.0",
+  "description": "A BrownTown mini-app skeleton.",
+  "entry": "index.html",
+  "icon": "icon.svg",
+  "players": { "min": 1, "max": 4 },
+  "permissions": ["members", "storage"],
+  "maxStake": 20
+}

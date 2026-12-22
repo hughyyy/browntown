@@ -3,7 +3,8 @@
 Follow-on from the governance batch (`docs/06-governance.md`): what else is worth voting on
 and spending tokens on, and how friends can build their own games that plug into the chat.
 Nothing here is built; each item is marked with a rough size (S / M / L) and whether it needs
-the mini-app framework.
+the mini-app framework. The framework shape was accepted as `D-66` and is specified in
+[`09-miniapps.md`](09-miniapps.md); the builder guide is `miniapps/README.md`.
 
 ## 1. Quick wins (no framework needed)
 

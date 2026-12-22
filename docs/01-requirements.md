@@ -205,12 +205,31 @@ Owner-stated feature set. Decisions `D-55`…`D-60`; open questions `O-28`…`O-
 | NFR-17 | **Ledger integrity.** A spend and the action it pays for commit in one transaction; a retried request never double-charges; balances never go negative. |
 | NFR-18 | **Governance observability.** Every poll, vote, proposal, execution and token spend emits an operator event (`FR-52` console), with identifiers but no message bodies. |
 
-## 12. Out of scope for v1
+## 12. Mini-app framework and fun batch (added 2026-12-22)
+
+Planned; full specification in `docs/09-miniapps.md`, builder guide in `miniapps/README.md`.
+Decided shape `D-66`; open `O-39` (first fun batch) and `O-42` (stake caps).
+
+| ID | Requirement |
+|----|-------------|
+| FR-64 | A mini-app is a directory holding a schema-validated `manifest.json` and static assets (html/js/css/images), installed under `/miniapps/<id>/` and described by id, name, version, entry, player bounds, permissions (`members`, `stake`, `settle`, `storage`, `state`) and `maxStake`. |
+| FR-65 | An admin installs apps by zip upload (≤2 MB, ≤50 files, type allowlist, no symlinks/traversal), enables or disables them, and restricts them to selected channels; built-in apps live under `miniapps/` in the repo. |
+| FR-66 | A member launches an enabled app in a conversation; the server opens a session, posts a session card (Join/Open, players, pot) and broadcasts state changes; players join while the session is open. |
+| FR-67 | The host bridge (postMessage v1) exposes ctx, members, balance, session, stake, state, settle, storage.get/set and close, plus host events; the app runs in a sandboxed iframe without same-origin, with CSP blocking all network access; it never receives cookies, tokens or message bodies. |
+| FR-68 | Stakes move balance → escrow via the ledger (`game_stake`); settlement (owner only, one shot) validates integer payouts ≤ pot with payees in the session and credits `game_payout`; cancel/abandon refunds (`game_refund`); every stake, state version and payout is logged and publicly visible in the session. |
+| FR-69 | A developer kit ships: `miniapps/_template/` (manifest, html, app.js, reference `bridge.js`), a local harness with a fake host, and the guide `miniapps/README.md` covering build, test and submission. |
+| FR-70 | The admin console gains a Mini-apps section: install, enable/disable, per-channel allow-list, recent sessions with payouts, cancel-with-refund and delete; all admin actions audited. |
+| FR-71 | Built-in fun batch (no framework needed): coin flip/dice with a stake, token drop claimed by the first taker, prediction bets on yes/no polls paying pro-rata, emoji rain on a message (2 tokens), and a temporary display-name override action (8 h, 5 tokens). |
+| NFR-19 | Sandbox and bundle isolation: iframes are served without `allow-same-origin`, bundles pass strict validation, and nothing an app sends is trusted until re-validated by the server. |
+| NFR-20 | Wager integrity: stakes and payouts commit atomically, balances never go negative, a settlement never pays more than the pot or twice, and an admin ledger adjustment with audit is the only correction path. |
+
+## 13. Out of scope for v1
 
 Voice/video calls, screen sharing, message threads, forwarding, pinning, disappearing
 messages, per-message read receipts, generic file attachments, Web Push notifications (v2),
 admin moderation read access, revealing deleted messages, agent-initiated messages without
 a mention, agent tool use beyond conversation context and web search, token transfers between
-free-form user-defined action types, token purchases or any real-money exchange, federation,
-multiple workspaces, native apps, SMS/email notifications, payments, message import from
-WhatsApp.
+free-form user-defined action types, token purchases or any real-money exchange, server-run
+game engines for provably fair play, private per-player app state, app access to message
+bodies or other channels, federation, multiple workspaces, native apps, SMS/email
+notifications, payments, message import from WhatsApp.

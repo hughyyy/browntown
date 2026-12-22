@@ -1,63 +1,60 @@
 # BrownTown
 
-Self-hosted, lightweight chat for one private group: direct messages, group chats and
-channels, with text, emoji, images, GIFs and voice notes — voice notes transcribed
-automatically and transcriptions shown the way each reader prefers.
+Self-hosted, lightweight chat for one private group: direct messages, groups and channels
+with text, emoji, images, GIFs, voice notes with automatic transcription, agents, admin
+console, polls/actions/tokens governance, and a framework for friend-built mini-apps.
 
-Status: **foundation in place** (2026-12-14). Dependencies, schema, shared types and
-protocol, app factory, image storage, realtime hub, Vue shell and deploy files exist;
-every feature is a plugin stub owned by a stream. The next milestone is the walking
-skeleton (M1 in `docs/02-architecture.md`).
-
-Every product decision is closed: `docs/00-decisions.md` (`D-01` … `D-34`).
+**Live:** https://browntown.timetobrown.men (Linode `108781199`, ap-southeast).
+**Remote:** github.com/hughyyy/browntown (private). Pushes to `main` auto-deploy on the host
+within two minutes (`browntown-deploy.timer` → `bin/deploy-from-main.sh`).
+**Tests:** 274 node tests + 6 python STT tests; `scripts/verify.sh` runs types, tests, build
+and a booted smoke.
 
 ## Where things are
 
 | File | What it holds |
 |------|---------------|
-| `docs/01-requirements.md` | Functional and non-functional requirements, `FR-*` / `NFR-*` |
-| `docs/02-architecture.md` | Settled system shape, data model, protocol, milestones |
-| `docs/03-hosting.md` | The Linode host as observed, and the deployment idiom it already runs |
-| `docs/04-agents-and-providers.md` | Agents, read-aloud TTS and the provider/admin settings design (not built) |
-| `docs/00-decisions.md` | Decision log — all 34 settled (`D-01` … `D-34`), no open product questions |
+| `HANDOVER.md` | Start here: current state, map of the code, deploy/ops, gotchas, next work |
+| `docs/00-decisions.md` | Decision log — `D-01` … `D-66` settled; open items `O-39`/`O-42` |
+| `docs/01-requirements.md` | Requirements `FR-1` … `FR-71`, `NFR-1` … `NFR-20` (shipped and planned marked) |
+| `docs/02-architecture.md` | System shape, data model, REST/WS protocol |
+| `docs/03-hosting.md` | The Linode host, Traefik edge, deploy pipeline, backups, probe |
+| `docs/04-agents-and-providers.md` | Agent runner, tools, TTS adapter, provider registry |
+| `docs/06-governance.md` | Polls, actions, token ledger, pins, flair, channel surfaces |
+| `docs/07-governance-api.md` | Governance build contract (wave plan) |
+| `docs/08-minigames-and-fun.md` | Fun-feature catalogue and why the mini-app framework looks like it does |
+| `docs/09-miniapps.md` | **Mini-app framework specification** (manifest, bridge, server API, escrow, security) |
+| `miniapps/README.md` | **Guide for people and agents building a mini-app** |
+| `miniapps/_template/` | Starter bundle: manifest, index.html, app.js, bridge.js |
 | `CONTEXT.md` | Domain vocabulary — read this before naming anything |
+| `prompts/` | Orchestration record: dispatch prompts, worker reports, wave plan |
 
 ## Running
 
-Requires Node 24 and npm 11.
+Requires Node 24 and npm 11 (the image and host use `node:24-bookworm`).
 
 ```bash
 npm install
-
 npm run dev:server      # Fastify on http://127.0.0.1:3000 (tsx watch)
 npm run dev:client      # Vite on http://127.0.0.1:5173, proxies /api, /media, /ws
+npm run typecheck && npm test        # or: bash scripts/verify.sh (adds build + smoke)
+npm run build && npm start           # production build; needs SESSION_SECRET in prod
 ```
 
-The dev server needs no secrets: `PORT=3000`, `DATABASE_PATH=data/browntown.db` and
-`MEDIA_DIR=data/media` are the defaults, and migrations run on start.
+Dev needs no secrets; `PORT=3000`, `DATABASE_PATH=data/browntown.db`,
+`MEDIA_DIR=data/media` are default and migrations run on start. `.env.example` lists every
+variable (`SESSION_SECRET`, `PUBLIC_ORIGIN`, `TOKEN_ENC_KEY`, `KLIPY_API_KEY`, …).
 
-Production bundle:
+## Deploying
 
-```bash
-npm run build           # dist/client/index.html + dist/server/index.js
-NODE_ENV=production SESSION_SECRET="$(openssl rand -hex 32)" PUBLIC_ORIGIN=https://browntown.timetobrown.men npm start
-```
-
-`SESSION_SECRET` (≥32 characters) is required when `NODE_ENV=production`; the server
-refuses to start without it. `.env.example` lists every variable.
-
-Checks:
-
-```bash
-npm run typecheck       # tsc (server, shared, tests) + vue-tsc (client)
-npm test                # node:test through tsx
-```
-
-Deploy: `deploy/deploy.sh` on the host (clean tree, sha-tagged image, compose up); the
-Traefik route ships in `deploy/traefik/browntown.yml`.
-
-First admin: `npm run admin:create` prints a one-time invite (implemented by the AUTH
-stream; no seeded credentials, `D-18`).
+- **Automatic:** commit and push to `main`. The host's `browntown-deploy.timer` fetches the
+  commit with a read-only deploy key, resets tracked files only (`deploy/.env` and `data/`
+  are never touched), builds both images and restarts the compose stack.
+- **Manual fallback:** `bash deploy/push.sh` (rsync without `--delete`, then `deploy/deploy.sh`).
+- **First admin:** `node dist/server/create-admin.js --handle <name> --admin` inside the app
+  container prints a one-time invite URL. No seeded passwords.
+- Health: `/healthz`; probe: `deploy/health-probe.sh`; backups: `deploy/backup-pull.sh`
+  (nightly 03:17 user timer on the workstation).
 
 ## Placement
 

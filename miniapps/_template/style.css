@@ -1,0 +1,7 @@
+:root { color-scheme: light dark; font: 14px/1.4 system-ui, sans-serif; }
+body { margin: 0; padding: 12px; background: transparent; color: CanvasText; }
+header { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+h1 { font-size: 16px; margin: 0; }
+button { font: inherit; padding: 6px 12px; border-radius: 8px; border: 1px solid #8884; background: #8882; color: inherit; cursor: pointer; }
+button:disabled { opacity: .5; cursor: default; }
+pre { overflow: auto; font-size: 12px; }

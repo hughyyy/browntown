@@ -1,33 +1,53 @@
 # AGENTS.md
 
-BrownTown is a small self-hosted chat app for one private group (≤10 users), deployed to
-a shared Linode box behind an existing Traefik edge.
+BrownTown is a small self-hosted chat app for one private group (≤10 users) in production
+at https://browntown.timetobrown.men, deployed from `main` to a shared Linode box behind an
+existing Traefik edge.
 
 ## Entry points
 
-1. `docs/01-requirements.md` — what the product must do.
-2. `docs/00-decisions.md` — the settled decisions (`D-01` … `D-34`); nothing is open.
-3. `docs/02-architecture.md` — the settled shape; update it when a decision changes it.
-4. `docs/03-hosting.md` — the host, its edge proxy and its conventions.
+1. `HANDOVER.md` — current state, code map, deploy pipeline, gotchas, next work.
+2. `docs/01-requirements.md` — what the product must do (shipped `FR-*` and planned).
+3. `docs/00-decisions.md` — settled decisions `D-01` … `D-66`; open `O-39`, `O-42`.
+4. `docs/02-architecture.md` — the system shape; update it when a decision changes it.
+5. `docs/09-miniapps.md` + `miniapps/README.md` — mini-app contract and builder guide.
+6. `docs/03-hosting.md` — the host, its edge proxy, deploy, backups and probe.
 
 ## Conventions
 
-- Docs: one topic per file, comparisons in tables, claims tagged `[V]` verified,
-  `[I]` inference, `[?]` unknown, volatile facts carry an "as of" date.
-- Code: TypeScript, no `any` in public surfaces; server modules named for the domain
-  concept they own. Frontend uses Vue 3 + Vite (same shape as `04-web-ui/ping`).
-- Commits: short imperative subject, body only when the *why* is not obvious.
-- Tests: `npm test` (once code exists). Pure logic tested directly; HTTP and WebSocket
-  behaviour tested through the running server, not mocked transports.
+- Docs: one topic per file, comparisons in tables, claims tagged `[V]` verified, `[I]`
+  inference, `[?]` unknown, volatile facts carry an "as of" date.
+- Code: TypeScript strict, no `any` in public surfaces; server modules named for the domain
+  concept they own (see `CONTEXT.md`). Client is Vue 3 + Vite, theme tokens from
+  `vuedemonde`.
+- Server plugins: each area exports a default `FastifyPluginAsync` from
+  `src/server/plugins/<name>.ts` and is registered in `src/server/app.ts` under `/api`.
+  Auth via `requireUser`/`requireAdmin` from `src/server/auth/guard.ts`; writes guarded by the
+  origin check; errors are `AppError` → `{error:{code,message}}`.
+- Token changes go through `src/server/tokens/ledger.ts` (`spend`/`transfer`/`ensureDailyGrant`)
+  inside a `db.transaction`, with a reason from its union — never a raw balance column.
+- Events: `emitEvent(logger, "<event>", {fields})` with names listed in
+  `src/server/observability/events.ts`; never log tokens, passwords, message bodies or raw IPs.
+- Migrations are forward-only in `db/migrations/NNN_*.sql`; never edit a shipped migration.
+- Commits: short imperative subject, body only when the *why* is not obvious. Commit on a
+  branch when working in parallel worktrees; the orchestrator merges.
 
 ## Gates
 
-- No feature lands without its requirement ID (`FR-*`) named in the commit or PR.
+- No feature lands without its requirement ID (`FR-*`) named in the commit.
 - An answer that changes a decision updates `docs/00-decisions.md` in the same change.
-- Media handling changes (upload, transcode, serve) require an explicit check of the
-  authorization path: every byte served must be checked against conversation membership.
+- Media handling changes require an explicit check that every byte served is membership-checked.
+- Mini-app work must keep the sandbox rules in `docs/09-miniapps.md` §9: no
+  `allow-same-origin`, no cookies/tokens to apps, no message bodies, server-revalidated
+  stakes and settlements, caps and idempotent settlement.
+- Run `npx tsc -p tsconfig.server.json --noEmit` plus the relevant `node --import tsx --test`
+  files; `npx vue-tsc -p tsconfig.client.json --noEmit` for client changes; the full gate
+  (`scripts/verify.sh`) before merge and before push.
+- Deploying is pushing to `main` (auto-deploy). `deploy/push.sh` is the manual fallback and
+  must never delete host files (`deploy/.env`, `data/`).
 
 ## Do not invent scope
 
-No threads, no federation, no E2E encryption, no bot platform, no mobile native app
-unless a decision in `docs/00-decisions.md` says so. "While you're at it" work is out.
+No threads, no federation, no E2E encryption, no mobile native app, no message bodies or
+credentials to mini-apps, no real-money tokens, no server-run game engines for provably fair
+play — unless a decision in `docs/00-decisions.md` says so. "While you're at it" work is out.

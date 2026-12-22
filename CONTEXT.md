@@ -49,3 +49,9 @@ One word per concept. Use these names in code, schema, API and UI copy.
 | **Suppression** | An action hiding a user's flair for 8 hours; the flair returns automatically at expiry. |
 | **Overwrite** | An action replacing a user's flair for 8 hours (10 tokens); the original returns at expiry. |
 | **Transfer** | Moving tokens from one user to another through the profile card dialog; two ledger rows, one transaction. |
+| **Mini-app** | An installed static web bundle (manifest + files) that runs in a sandboxed iframe inside a conversation. |
+| **Session (mini-app)** | One launch of a mini-app in one conversation: players, stakes, pot, state blob, outcome. |
+| **Bridge** | Versioned postMessage protocol between a mini-app iframe and the BrownTown host. |
+| **Escrow** | Tokens moved out of balances into `game_stakes` for a session; the pot is their sum. |
+| **Settlement** | The owner-declared payout list that ends a session, validated by the server and written to balances. |
+| **Host** | The BrownTown client that renders the iframe, validates bridge traffic and relays to the server. |

@@ -7,6 +7,10 @@ Versions follow semver once something is deployed.
 
 ### Added
 
+- 2026-12-22 — Mini-app framework fully specified (`docs/09-miniapps.md`, `FR-64`…`FR-71`,
+  `D-66`), builder guide `miniapps/README.md` with a starter bundle, `HANDOVER.md`, and
+  README/AGENTS/CONTEXT refreshed for the deployed system.
+
 - 2026-12-22 — Governance shipped: polls in groups (yes/no, fixed, member-added; single or
   multiple choice), channel topic and background, pins with the 5-token pin/swap/unpin
   rules, flair with 8-hour suppression and 10-token overwrite, the 50-token UTC-midnight

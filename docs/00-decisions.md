@@ -91,11 +91,17 @@ updated in the same commit.
 | D-63 | Token transfers between users are in scope: a profile card carries a Send tokens button with an amount-and-confirmation dialog; debit and credit commit together. | user |
 | D-64 | A failed action execution notifies the proposer and logs; nothing is undone automatically and a later action can revert it. | user |
 | D-65 | Token transfers move any whole amount up to the sender's balance, with no fee, daily cap or minimum; only person accounts can send or receive (an agent cannot spend, so tokens sent to one would be lost). | user |
+| D-66 | Mini-app framework shape accepted: static bundle + validated manifest, sandboxed iframe (no same-origin, no network), versioned postMessage bridge (ctx, members, balance, session, stake, state, settle, storage), server-held escrow with owner-declared settlement, public audit and admin correction, apps see the member list only (never message bodies), installed by admin zip upload or built-in under `miniapps/`. Full spec in `docs/09-miniapps.md`. | user |
 
 ## Open
 
-None. `O-35` and `O-38` closed as `D-64` and `D-65`.
+| ID | Question | Round |
+|----|----------|-------|
+| O-39 | Which fun quick wins go in the first batch? Recommendation: coin flip/dice, token drop, prediction bets on polls, emoji rain, temporary display name. | next |
+| O-42 | Default caps for mini-app stakes: `maxStake` 20 per app and a 50-token daily game-stake cap per user (one day's allowance). Confirm or adjust. | next |
 
+`O-40`, `O-41` and `O-43` closed by `D-66` (owner-declared settlement with admin correction;
+admin zip plus built-in repo folder; member list only).
 ## Implementation choices (no product consequence)
 
 These are settled during the build, not asked: the alert webhook vendor, which six
