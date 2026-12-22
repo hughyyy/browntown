@@ -13,7 +13,6 @@ import { computed, onBeforeUnmount, onMounted, provide, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import { request } from "../api";
 import DirectoryPanel from "../directory/DirectoryPanel.vue";
-import ProfileCard from "../directory/ProfileCard.vue";
 import type { DirectoryUser } from "../directory/types";
 import AppShell from "../layout/AppShell.vue";
 import type { ShellApi } from "../layout/shell";
@@ -25,11 +24,14 @@ import Composer from "./Composer.vue";
 import ConversationDetails from "./ConversationDetails.vue";
 import ConversationHeader from "./ConversationHeader.vue";
 import ConversationList from "./ConversationList.vue";
+import ChatProfileCard from "./ChatProfileCard.vue";
 import DialogShell from "./DialogShell.vue";
 import EmojiPicker from "./EmojiPicker.vue";
 import ImageViewer, { type ViewerItem } from "./ImageViewer.vue";
 import MessageList from "./MessageList.vue";
 import NewGroupDialog from "./NewGroupDialog.vue";
+import PollsPanel from "./PollsPanel.vue";
+import { ensureSurface, surfaces } from "./governance";
 import { stopReadAloud } from "./read-aloud";
 import SearchOverlay from "./SearchOverlay.vue";
 import ShellBridge from "./ShellBridge.vue";
@@ -54,6 +56,20 @@ const conversationError = chat.conversationError;
 const loadingConversation = chat.loadingConversation;
 const title = computed(() =>
   currentSummary.value === null ? "" : conversationTitle(currentSummary.value, chat.meId()),
+);
+
+const channelBackground = computed(() => {
+  const summary = currentSummary.value;
+  if (summary === null || summary.kind !== "channel") return null;
+  return surfaces[summary.id]?.backgroundUrl ?? null;
+});
+
+watch(
+  () => [currentSummary.value?.id ?? null, currentSummary.value?.kind ?? null] as const,
+  ([id, kind]) => {
+    if (id !== null && kind === "channel") void ensureSurface(id);
+  },
+  { immediate: true },
 );
 
 const searchOpen = ref(false);
@@ -323,7 +339,18 @@ onBeforeUnmount(() => {
     </div>
 
     <section v-if="currentSummary !== null" class="thread" aria-labelledby="thread-title">
+      <div v-if="channelBackground !== null" class="thread__bg" aria-hidden="true">
+        <img class="thread__bg-image" :src="channelBackground" alt="" />
+        <div class="thread__bg-scrim"></div>
+      </div>
+
       <ConversationHeader :summary="currentSummary" @search="searchOpen = true" />
+
+      <PollsPanel
+        v-if="currentSummary.kind === 'group'"
+        :conversation-id="currentSummary.id"
+        :summary="currentSummary"
+      />
 
       <p v-if="conversationError" class="thread__error" role="alert">
         {{ conversationError }}
@@ -393,7 +420,7 @@ onBeforeUnmount(() => {
     </div>
   </DialogShell>
 
-  <ProfileCard
+  <ChatProfileCard
     v-if="profileUser !== null"
     :user="profileUser"
     @close="profileUser = null"
@@ -498,9 +525,33 @@ onBeforeUnmount(() => {
 }
 
 .thread {
+  position: relative;
   display: flex;
   flex-direction: column;
-  min-height: 0;
+  min-height: 100%;
+  isolation: isolate;
+}
+
+.thread__bg {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.thread__bg-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.thread__bg-scrim {
+  position: absolute;
+  inset: 0;
+  /* Palette-aware veil: keeps text/bubbles legible over any background in every theme. */
+  background: color-mix(in srgb, var(--surface-1) 86%, transparent);
 }
 
 .thread__error {

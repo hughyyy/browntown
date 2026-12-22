@@ -24,6 +24,11 @@ import { announce } from "../ui/status";
 import type { DirectoryUser } from "../directory/types";
 import type { DraftAttachment } from "./types";
 import { readAllTranscripts, writeRecord } from "./idb";
+import {
+  handlePollUpdated,
+  refreshPinsIfLoaded,
+  resetGovernance,
+} from "./governance";
 import { sendFrame } from "./realtime";
 import type {
   AttachmentTranscription,
@@ -822,6 +827,7 @@ function applyFrame(frame: ServerFrame): void {
       const view = adoptFrameMessage(frame.message, existing);
       replaceMessage(frame.conversationId, view);
       updateSummaryWith(frame.conversationId, view);
+      refreshPinsIfLoaded(frame.conversationId);
       break;
     }
     case "message.deleted": {
@@ -830,6 +836,11 @@ function applyFrame(frame: ServerFrame): void {
       if (target !== undefined) target.deletedAt = Date.now();
       const summary = conversationOf(frame.conversationId);
       if (summary?.lastMessage?.id === frame.messageId) void loadLists();
+      refreshPinsIfLoaded(frame.conversationId);
+      break;
+    }
+    case "poll.updated": {
+      void handlePollUpdated(frame.conversationId, frame.pollId, frame.action);
       break;
     }
     case "transcription.updated": {
@@ -1011,6 +1022,7 @@ function resetState(): void {
   peopleRequests.clear();
   reactionBusy.clear();
   liveTranscriptIds.clear();
+  resetGovernance();
   lastTypingSentAt = 0;
   initialised = false;
 }

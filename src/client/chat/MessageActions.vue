@@ -8,15 +8,19 @@
 import { onBeforeUnmount, ref } from "vue";
 import { QUICK_REACTIONS } from "./emoji";
 import Icon from "./Icon.vue";
+import { PIN_COST, UNPIN_COST } from "./governance";
 
 const props = withDefaults(
   defineProps<{
     canEdit: boolean;
     canDelete: boolean;
     canReadAloud?: boolean;
+    canPin?: boolean;
+    isPinned?: boolean;
+    pinBusy?: boolean;
     align?: "start" | "end";
   }>(),
-  { align: "start", canReadAloud: false },
+  { align: "start", canReadAloud: false, canPin: false, isPinned: false, pinBusy: false },
 );
 
 const emit = defineEmits<{
@@ -25,7 +29,19 @@ const emit = defineEmits<{
   edit: [];
   delete: [];
   "read-aloud": [];
+  pin: [];
+  unpin: [];
 }>();
+
+const pinLabel = (): string =>
+  props.isPinned
+    ? `Unpin message (${UNPIN_COST} tokens)`
+    : `Pin message (${PIN_COST} tokens)`;
+
+function onPinClick(): void {
+  if (props.isPinned) emit("unpin");
+  else emit("pin");
+}
 
 const quickOpen = ref(false);
 
@@ -91,6 +107,18 @@ onBeforeUnmount(() => {
       @click="toggleQuick"
     >
       <Icon name="react" :size="16" />
+    </button>
+
+    <button
+      v-if="props.canPin"
+      type="button"
+      class="message-actions__button"
+      :aria-label="pinLabel()"
+      :title="pinLabel()"
+      :disabled="props.pinBusy"
+      @click="onPinClick"
+    >
+      <Icon name="pin" :size="16" />
     </button>
 
     <button
@@ -171,9 +199,14 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 
-.message-actions__button:hover {
+.message-actions__button:hover:not(:disabled) {
   background: var(--surface-2);
   color: var(--text);
+}
+
+.message-actions__button:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .message-actions__button--danger:hover {

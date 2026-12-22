@@ -5,7 +5,7 @@
  * Pure text is never injected as HTML; mentions render as buttons, transcripts
  * as text.
  */
-import { computed, nextTick, ref } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import type { Attachment, Reaction, UserId } from "../../shared/types";
 import type { MessageView } from "./types";
 import AgentBadge from "../ui/AgentBadge.vue";
@@ -13,6 +13,7 @@ import Avatar from "../ui/Avatar.vue";
 import { absoluteTime } from "../ui/format";
 import { announce } from "../ui/status";
 import DialogShell from "./DialogShell.vue";
+import FlairBadge from "./FlairBadge.vue";
 import GifTile from "./GifTile.vue";
 import Icon from "./Icon.vue";
 import MessageActions from "./MessageActions.vue";
@@ -26,6 +27,16 @@ import type { ViewerItem } from "./ImageViewer.vue";
 import type { KnownPerson } from "./types";
 import { clockTime } from "./present";
 import { useChat } from "./store";
+import {
+  PIN_COST,
+  UNPIN_COST,
+  ensurePins,
+  governanceError,
+  isInsufficientTokens,
+  pinsByConversation,
+  pinMessage,
+  unpinMessage,
+} from "./governance";
 
 const props = defineProps<{
   message: MessageView;
@@ -52,6 +63,49 @@ const edited = computed(() => props.message.editedAt !== null);
 const canEdit = computed(() => own.value && props.message.body.trim() !== "");
 const canDelete = computed(() => own.value || props.amAdmin);
 const canReadAloud = computed(() => !deleted.value && props.message.body.trim() !== "");
+
+// --- pin -------------------------------------------------------------------
+
+const pinned = computed(() =>
+  (pinsByConversation[props.message.conversationId] ?? []).some(
+    (pin) => pin.messageId === props.message.id,
+  ),
+);
+const pinBusy = ref(false);
+const pinError = ref<string | null>(null);
+
+watch(
+  () => props.message.conversationId,
+  (conversationId) => {
+    if (conversationId > 0) void ensurePins(conversationId);
+  },
+  { immediate: true },
+);
+
+async function togglePin(): Promise<void> {
+  if (pinBusy.value || deleted.value) return;
+  pinBusy.value = true;
+  pinError.value = null;
+  try {
+    if (pinned.value) {
+      await unpinMessage(props.message.id, props.message.conversationId);
+      announce("Message unpinned.");
+    } else {
+      await pinMessage(props.message.id, props.message.conversationId);
+      announce("Message pinned.");
+    }
+  } catch (cause) {
+    if (isInsufficientTokens(cause)) {
+      pinError.value = pinned.value
+        ? `Not enough tokens. Unpinning costs ${UNPIN_COST} tokens.`
+        : `Not enough tokens. Pinning costs ${PIN_COST} tokens.`;
+    } else {
+      pinError.value = governanceError(cause, "The pin didn't change.");
+    }
+  } finally {
+    pinBusy.value = false;
+  }
+}
 
 const imageAttachments = computed<Attachment[]>(() =>
   props.message.attachments.filter((attachment) => attachment.kind === "image" || attachment.kind === "gif"),
@@ -225,6 +279,7 @@ async function remove(): Promise<void> {
         class="message-row__author"
       >
         {{ authorName }}
+        <FlairBadge :user-id="message.authorId" />
         <AgentBadge v-if="isAgent" label="AGENT" />
       </p>
 
@@ -304,6 +359,10 @@ async function remove(): Promise<void> {
           <time :datetime="new Date(message.createdAt).toISOString()" :title="absoluteTime(message.createdAt)">
             {{ clockTime(message.createdAt) }}
           </time>
+          <span v-if="pinned && !deleted" class="bubble__pinned" title="Pinned">
+            <Icon name="pin" :size="12" />
+            <span class="visually-hidden">Pinned</span>
+          </span>
           <span v-if="edited && !deleted" class="bubble__edited">edited</span>
         </div>
       </div>
@@ -313,6 +372,8 @@ async function remove(): Promise<void> {
         :message-id="message.id"
         :text="message.body"
       />
+
+      <p v-if="pinError" class="message-row__error" role="alert">{{ pinError }}</p>
 
       <div v-if="message.reactions.length > 0 && !deleted" class="message-row__reactions">
         <ReactionChip
@@ -333,12 +394,17 @@ async function remove(): Promise<void> {
         :can-edit="canEdit"
         :can-delete="canDelete"
         :can-read-aloud="canReadAloud"
+        :can-pin="!deleted"
+        :is-pinned="pinned"
+        :pin-busy="pinBusy"
         :align="own ? 'end' : 'start'"
         @read-aloud="startReadAloud(message.id, message.body)"
         @react="chat.toggleReaction(message.id, $event)"
         @more="emit('open-picker', message.id)"
         @edit="startEdit"
         @delete="openDelete"
+        @pin="togglePin"
+        @unpin="togglePin"
       />
     </div>
 
@@ -436,6 +502,21 @@ async function remove(): Promise<void> {
   border-style: dashed;
   color: var(--text-2);
   font-style: italic;
+}
+
+.bubble__pinned {
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-2);
+}
+
+.message-row__error {
+  margin: 4px 4px 0;
+  padding: 4px 8px;
+  border: 1px solid var(--err);
+  border-radius: var(--radius-sm);
+  background: var(--err-soft);
+  font-size: var(--fs-12);
 }
 
 .message-row--grouped .bubble {

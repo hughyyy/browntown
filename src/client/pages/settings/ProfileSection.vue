@@ -10,6 +10,12 @@ import { useSession } from "../../session";
 import Avatar from "../../ui/Avatar.vue";
 import { announce } from "../../ui/status";
 import { cropSquare } from "./avatar";
+import {
+  ensureFlair,
+  flairs,
+  governanceError,
+  setMyFlair,
+} from "../../chat/governance";
 
 const MAX_AVATAR_BYTES = 5 * 1024 * 1024;
 
@@ -107,6 +113,64 @@ async function saveAvatar(): Promise<void> {
     avatarBusy.value = false;
   }
 }
+
+/* ---- flair ---- */
+
+const flair = ref("");
+const flairTouched = ref(false);
+const flairSaving = ref(false);
+const flairError = ref<string | null>(null);
+const flairSaved = ref(false);
+const flairMeId = computed(() => me.value?.user.id ?? 0);
+const flairLength = computed(() => [...flair.value.trim()].length);
+const canSaveFlair = computed(() => signedIn.value && flairLength.value <= 16);
+
+watch(
+  flairMeId,
+  (id) => {
+    if (id > 0) void ensureFlair(id);
+  },
+  { immediate: true },
+);
+
+watch(
+  () => (flairMeId.value > 0 ? flairs[flairMeId.value] : undefined),
+  (view) => {
+    if (view === undefined) return;
+    if (!flairTouched.value) flair.value = view.flair ?? "";
+  },
+  { immediate: true },
+);
+
+function onFlairInput(): void {
+  flairTouched.value = true;
+  flairSaved.value = false;
+}
+
+async function saveFlair(): Promise<void> {
+  if (!canSaveFlair.value || flairSaving.value) return;
+  const trimmed = flair.value.trim();
+  if ([...trimmed].length > 16) return;
+  flairSaving.value = true;
+  flairError.value = null;
+  flairSaved.value = false;
+  try {
+    const saved = await setMyFlair(trimmed === "" ? null : trimmed);
+    flair.value = saved.flair ?? "";
+    flairTouched.value = false;
+    flairSaved.value = true;
+    announce("Flair saved.");
+  } catch (cause) {
+    flairError.value =
+      cause instanceof ApiError && cause.status !== 0
+        ? cause.message !== ""
+          ? cause.message
+          : "The flair could not be saved."
+        : governanceError(cause, "The flair could not be saved.");
+  } finally {
+    flairSaving.value = false;
+  }
+}
 </script>
 
 <template>
@@ -191,6 +255,36 @@ async function saveAvatar(): Promise<void> {
           {{ saving ? "Saving…" : "Save profile" }}
         </button>
       </form>
+
+      <form class="flair-form" @submit.prevent="saveFlair">
+        <h3 class="flair-form__title">Flair</h3>
+        <p class="field__hint flair-form__lede">
+          A short label shown beside your name everywhere, up to 16 characters.
+        </p>
+        <p v-if="flairError" class="form__error" role="alert">{{ flairError }}</p>
+        <p v-else-if="flairSaved" class="form__success" role="status">Flair saved.</p>
+
+        <div class="field">
+          <label class="field__label" for="profile-flair">Your flair</label>
+          <input
+            id="profile-flair"
+            v-model="flair"
+            class="input"
+            name="flair"
+            type="text"
+            maxlength="16"
+            aria-describedby="profile-flair-hint"
+            :disabled="flairSaving"
+            @input="onFlairInput"
+          />
+          <span class="counter">{{ flairLength }}/16</span>
+          <p id="profile-flair-hint" class="field__hint">Leave it empty to clear your flair.</p>
+        </div>
+
+        <button type="submit" class="button" :disabled="!canSaveFlair || flairSaving">
+          {{ flairSaving ? "Saving…" : "Save flair" }}
+        </button>
+      </form>
     </template>
   </section>
 </template>
@@ -216,5 +310,20 @@ async function saveAvatar(): Promise<void> {
   font: inherit;
   font-size: var(--fs-14);
   color: var(--text-2);
+}
+
+.flair-form {
+  margin-top: 24px;
+  padding-top: 24px;
+  border-top: 1px solid var(--line);
+}
+
+.flair-form__title {
+  margin-bottom: 4px;
+  font-size: var(--fs-16);
+}
+
+.flair-form__lede {
+  margin-bottom: 12px;
 }
 </style>
