@@ -5,7 +5,6 @@
  * signed requests and the recording socket.
  */
 import { makeHarness, type Harness } from "../chat/helpers.js";
-import actionsPlugin from "../../src/server/plugins/actions.js";
 
 export {
   api,
@@ -24,7 +23,6 @@ export interface ActionsHarness extends Harness {
 
 export async function makeActionsHarness(): Promise<ActionsHarness> {
   const harness = await makeHarness();
-  await harness.app.register(actionsPlugin, { prefix: "/api" });
   await harness.app.ready();
   return harness;
 }
