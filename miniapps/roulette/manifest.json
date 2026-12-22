@@ -1,0 +1,12 @@
+{
+  "id": "roulette",
+  "name": "Roulette",
+  "version": "0.1.0",
+  "description": "Live multi-player roulette: red or black at 2x, a single number at 10x.",
+  "entry": "index.html",
+  "icon": "icon.svg",
+  "players": { "min": 1, "max": 10 },
+  "permissions": ["members", "stake", "state", "settle"],
+  "maxStake": 20,
+  "maxPayout": 2000
+}

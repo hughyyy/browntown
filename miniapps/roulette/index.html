@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Roulette</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <img src="icon.svg" alt="" width="28" height="28" />
+        <div>
+          <h1 id="title">Roulette</h1>
+          <p id="channel-name" class="muted"></p>
+        </div>
+      </div>
+      <span id="who" class="who"></span>
+    </header>
+
+    <main>
+      <section class="table" aria-label="Roulette table">
+        <div class="wheel-box">
+          <div class="pointer" aria-hidden="true"></div>
+          <svg id="wheel" viewBox="-100 -100 200 200" role="img" aria-label="Roulette wheel">
+            <g id="wheel-rotor"></g>
+            <circle cx="0" cy="0" r="28" class="hub" />
+            <circle cx="0" cy="0" r="6" class="hub-dot" />
+          </svg>
+        </div>
+        <div id="status" class="status" aria-live="polite"></div>
+      </section>
+
+      <section id="result" class="result" hidden></section>
+      <section id="controls" class="controls"></section>
+      <section id="bets" class="bets"></section>
+      <p id="error" class="error" role="alert" hidden></p>
+    </main>
+
+    <script type="module" src="app.js"></script>
+  </body>
+</html>
