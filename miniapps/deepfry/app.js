@@ -314,6 +314,7 @@ function buildControls() {
     setPopupSliders(values.strength, values.radius);
     els.overrideControls.hidden = !els.overrideEnabled.checked;
     updateControlsDisabled();
+    syncNubs();
     markDirty();
     scheduleFull(0);
   });
@@ -638,6 +639,7 @@ function onPopupSliderInput(field, value) {
     els.overrideControls.hidden = false;
     updateControlsDisabled();
   }
+  syncNubs();
   markDirty();
   schedulePreview();
 }
@@ -646,6 +648,7 @@ function onPopupSliderChange(field, value) {
   if (!popupNubId || !isInteractive()) return;
   settings = setNubOverrideValue(settings, popupNubId, field, value);
   endSliderFade();
+  syncNubs();
   markDirty();
   scheduleFull(0);
 }
