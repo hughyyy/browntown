@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Slots</title>
+    <link rel="icon" href="icon.svg" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <main id="app" class="app">
+      <header class="top">
+        <div>
+          <h1>Slots</h1>
+          <p id="subtitle" class="subtitle">Loading…</p>
+        </div>
+        <p id="viewer" class="viewer"></p>
+      </header>
+
+      <section class="machine" aria-label="Slot machine">
+        <div id="reels" class="reels"></div>
+        <p id="spin-result" class="spin-result"></p>
+      </section>
+
+      <section id="stats" class="stats" aria-label="Session totals"></section>
+      <section id="controls" class="controls" aria-label="Controls"></section>
+      <p id="message" class="message" role="alert" hidden></p>
+
+      <section class="history" aria-label="Spin history">
+        <h2>Spins</h2>
+        <ol id="history" class="history-list"></ol>
+      </section>
+    </main>
+    <script type="module" src="app.js"></script>
+  </body>
+</html>
