@@ -1,0 +1,12 @@
+{
+  "id": "liars-dice",
+  "name": "Liar's Dice",
+  "version": "0.1.0",
+  "description": "Bluff, bid and challenge in Liar's Dice — the last player standing takes the pot.",
+  "entry": "index.html",
+  "icon": "icon.svg",
+  "players": { "min": 2, "max": 6 },
+  "permissions": ["members", "stake", "state", "settle"],
+  "maxStake": 1,
+  "maxPayout": 0
+}
