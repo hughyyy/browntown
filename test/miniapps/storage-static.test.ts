@@ -158,8 +158,9 @@ test("static serving sets headers/CSP, refuses traversal and hides disabled apps
     html.headers["content-security-policy"],
     "default-src 'self' data: blob:; script-src 'self' 'unsafe-inline'; " +
       "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; " +
-      "connect-src 'none'; base-uri 'none'; form-action 'none'",
+      "connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'",
   );
+  assert.equal(html.headers["x-frame-options"], "SAMEORIGIN");
   assert.match(html.body, /test/);
 
   const js = await harness.app.inject({ method: "GET", url: "/miniapps/static-app/app.js" });

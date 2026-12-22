@@ -165,7 +165,14 @@ function setStaticHeaders(reply: FastifyReply, mime: string, isHtml: boolean): v
     .header("content-type", mime)
     .header("x-content-type-options", "nosniff")
     .header("cache-control", isHtml ? "private, no-cache" : "private, max-age=300");
-  if (isHtml) reply.header("content-security-policy", CSP);
+  if (isHtml) {
+    // The panel embeds the bundle in a same-origin sandboxed iframe; the app's
+    // own CSP forbids network access, so framing only from this host is safe.
+    // Helmet sets X-Frame-Options: DENY globally (app.ts), so override it here.
+    reply
+      .header("content-security-policy", `${CSP}; frame-ancestors 'self'`)
+      .header("x-frame-options", "SAMEORIGIN");
+  }
 }
 
 const miniappsPlugin: FastifyPluginAsync = async (app) => {
