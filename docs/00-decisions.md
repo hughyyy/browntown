@@ -102,6 +102,7 @@ updated in the same commit.
 
 `O-40`, `O-41` and `O-43` closed by `D-66` (owner-declared settlement with admin correction;
 admin zip plus built-in repo folder; member list only).
+
 ## Implementation choices (no product consequence)
 
 These are settled during the build, not asked: the alert webhook vendor, which six
