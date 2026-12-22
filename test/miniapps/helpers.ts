@@ -12,7 +12,6 @@ import { buildApp } from "../../src/server/app.js";
 import { loadConfig, type LogLevel } from "../../src/server/config.js";
 import { openDatabase } from "../../src/server/db.js";
 import { createMediaStore } from "../../src/server/media/storage.js";
-import miniappsPlugin from "../../src/server/plugins/miniapps.js";
 import { Hub } from "../../src/server/realtime/hub.js";
 import {
   api,
@@ -55,7 +54,6 @@ export async function makeHarness(options: MiniHarnessOptions = {}): Promise<Min
     loadConfig({ NODE_ENV: "test", LOG_LEVEL: options.logLevel ?? "silent", MEDIA_DIR: mediaDir }),
     { db, access, hub, media },
   );
-  await app.register(miniappsPlugin);
   await app.ready();
 
   return {

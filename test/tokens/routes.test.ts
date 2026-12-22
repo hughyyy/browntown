@@ -166,6 +166,7 @@ test("GET/PATCH /admin/governance/settings are admin-only and audited", async (t
   assert.equal(list.statusCode, 200);
   assert.deepEqual(list.json().settings, {
     daily_grant: 50,
+    game_daily_stake_cap: 50,
     poll_create_cost: 5,
     agent_invoke_cost: 5,
     pin_cost: 5,

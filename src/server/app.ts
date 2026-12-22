@@ -45,6 +45,7 @@ import tokensPlugin from "./plugins/tokens.js";
 import pollsPlugin from "./plugins/polls.js";
 import surfacesPlugin from "./plugins/surfaces.js";
 import actionsPlugin from "./plugins/actions.js";
+import miniappsPlugin from "./plugins/miniapps.js";
 import type { Hub } from "./realtime/hub.js";
 
 /** `dist/client`, resolved the same from `src/server` and `dist/server`. */
@@ -147,12 +148,22 @@ export async function buildApp(config: AppConfig, deps: AppDeps): Promise<Fastif
   });
 
   app.setNotFoundHandler((request, reply) => {
+    const rawUrl = request.raw.url ?? request.url;
     const isApiPath =
       request.url.startsWith("/api") ||
       request.url.startsWith("/ws") ||
       request.url.startsWith("/media") ||
-      request.url.startsWith("/healthz");
-    if (serveClient && request.method === "GET" && !isApiPath) {
+      request.url.startsWith("/healthz") ||
+      request.url.startsWith("/miniapps") ||
+      rawUrl.startsWith("/miniapps") ||
+      rawUrl.includes("..") ||
+      /%2e/i.test(rawUrl);
+    // A path whose last segment has a dot is a missing file (after router
+    // normalisation a traversal attempt can arrive as /package.json), never an
+    // SPA route — answer 404 instead of index.html.
+    const lastSegment = (request.url.split("?")[0] ?? "").split("/").pop() ?? "";
+    const looksLikeFile = lastSegment.includes(".");
+    if (serveClient && request.method === "GET" && !isApiPath && !looksLikeFile) {
       reply.type("text/html; charset=utf-8").sendFile("index.html");
       return;
     }
@@ -171,6 +182,7 @@ export async function buildApp(config: AppConfig, deps: AppDeps): Promise<Fastif
   await app.register(pollsPlugin, { prefix: "/api" });
   await app.register(surfacesPlugin, { prefix: "/api" });
   await app.register(actionsPlugin, { prefix: "/api" });
+  await app.register(miniappsPlugin);
   await app.register(mediaPlugin);
   await app.register(realtimePlugin);
 
