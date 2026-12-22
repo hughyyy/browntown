@@ -7,6 +7,8 @@ Versions follow semver once something is deployed.
 
 ### Added
 
+- 2026-12-22 — Host auto-deploy verified end to end: the two-minute timer fetched a new
+  commit, reset the tracked tree, built and restarted; `deploy/.env` and `data/` untouched.
 - 2026-12-22 — Host now deploys `main` itself: `browntown-deploy.timer` checks GitHub every two
   minutes through a read-only deploy key and runs `bin/deploy-from-main.sh` when HEAD moves.
 
