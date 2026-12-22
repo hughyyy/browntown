@@ -246,19 +246,27 @@ function broadcastUpdate(
   });
 }
 
+export interface CreatePollInput {
+  conversationId: number;
+  createdBy: number;
+  kind: PollKind;
+  choice: PollChoice;
+  question: string;
+  options?: string[];
+  durationHours?: number;
+  now?: number;
+  /**
+   * Whether to charge `poll_create_cost` in the creation transaction. Action
+   * proposals pass `false` because the action's own `default_cost` is charged
+   * instead (`FR-59`, `FR-62`, `NFR-17`). Defaults to `true`.
+   */
+  charge?: boolean;
+}
+
 export function createPoll(
   db: Db,
   hub: Hub,
-  input: {
-    conversationId: number;
-    createdBy: number;
-    kind: PollKind;
-    choice: PollChoice;
-    question: string;
-    options?: string[];
-    durationHours?: number;
-    now?: number;
-  },
+  input: CreatePollInput,
   logger?: EventLogger,
 ): PollView {
   const now = input.now ?? Date.now();
@@ -297,14 +305,16 @@ export function createPoll(
         now,
       );
     }
-    spend(db, {
-      userId: input.createdBy,
-      reason: "poll_create",
-      cost: governanceSetting(db, "poll_create_cost"),
-      refType: "poll",
-      refId: id,
-      now,
-    });
+    if (input.charge !== false) {
+      spend(db, {
+        userId: input.createdBy,
+        reason: "poll_create",
+        cost: governanceSetting(db, "poll_create_cost"),
+        refType: "poll",
+        refId: id,
+        now,
+      });
+    }
     return id;
   });
 
