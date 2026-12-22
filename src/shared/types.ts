@@ -199,3 +199,99 @@ export interface ApiErrorBody {
     message: string;
   };
 }
+
+// --- governance: polls, actions, tokens, surfaces (FR-53…FR-63) -------------
+
+export type PollKind = "yes_no" | "fixed" | "open";
+export type PollChoice = "single" | "multiple";
+
+export interface PollOptionView {
+  id: number;
+  label: string;
+  addedBy: UserId | null;
+  votes: number;
+  voters: UserId[];
+}
+
+export interface PollView {
+  id: number;
+  conversationId: ConversationId;
+  createdBy: UserId;
+  kind: PollKind;
+  choice: PollChoice;
+  question: string;
+  closesAt: number;
+  closedAt: number | null;
+  createdAt: number;
+  options: PollOptionView[];
+  /** The caller's selected option ids. */
+  myVotes: number[];
+}
+
+export interface TokenBalanceView {
+  userId: UserId;
+  balance: number;
+  /** UTC day the balance belongs to (`YYYY-MM-DD`). */
+  day: string;
+}
+
+export interface TokenLedgerEntry {
+  id: number;
+  delta: number;
+  reason: string;
+  refType: string | null;
+  refId: string | null;
+  at: number;
+}
+
+export interface FlairView {
+  /** The flair the user set for themselves. */
+  flair: string | null;
+  /** Non-null while an action suppresses it. */
+  suppressedUntil: number | null;
+  /** Non-null while an action overwrites it for a period. */
+  override: string | null;
+  /** What the UI shows: override while active, else null while suppressed, else flair. */
+  effective: string | null;
+}
+
+export interface ActionParameterSpec {
+  name: string;
+  type: "user" | "conversation" | "text" | "number" | "media" | "voice";
+  max?: number;
+  default?: unknown;
+  kind?: string;
+}
+
+export interface ActionDefinition {
+  id: number;
+  kind: string;
+  label: string;
+  description: string | null;
+  parameters: ActionParameterSpec[];
+  defaultCost: number;
+  enabled: boolean;
+}
+
+export type ActionProposalStatus = "open" | "applied" | "apply_failed" | "cancelled";
+
+export interface ActionProposalView {
+  id: number;
+  actionId: number;
+  kind: string;
+  conversationId: ConversationId;
+  proposedBy: UserId;
+  params: Record<string, unknown>;
+  pollId: number | null;
+  status: ActionProposalStatus;
+  error: string | null;
+  createdAt: number;
+  executedAt: number | null;
+}
+
+export interface PinnedMessageView {
+  messageId: MessageId;
+  pinnedBy: UserId;
+  createdAt: number;
+  preview: string;
+}

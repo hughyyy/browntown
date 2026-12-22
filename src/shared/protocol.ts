@@ -84,7 +84,9 @@ export type ServerFrame =
       until: number;
     }
   | { t: "read.updated"; conversationId: ConversationId; userId: UserId; messageId: MessageId }
-  | { t: "session.revoked"; sessionId: SessionId };
+  | { t: "session.revoked"; sessionId: SessionId }
+  /** A poll in the conversation changed (created, voted, option added, closed). */
+  | { t: "poll.updated"; conversationId: ConversationId; pollId: number; action: "created" | "voted" | "option" | "closed" };
 
 export const serverFrameSchema: z.ZodType<ServerFrame> = z.discriminatedUnion("t", [
   z.object({ t: z.literal("hello"), userId: id, serverTime: z.number().int() }),
@@ -123,6 +125,12 @@ export const serverFrameSchema: z.ZodType<ServerFrame> = z.discriminatedUnion("t
     messageId: id,
   }),
   z.object({ t: z.literal("session.revoked"), sessionId: id }),
+  z.object({
+    t: z.literal("poll.updated"),
+    conversationId: id,
+    pollId: id,
+    action: z.enum(["created", "voted", "option", "closed"]),
+  }),
 ]);
 
 // --- client → server -------------------------------------------------------
