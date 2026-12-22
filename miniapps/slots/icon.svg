@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Slots">
+  <rect x="4" y="8" width="56" height="48" rx="10" fill="#131826"/>
+  <rect x="10" y="16" width="12" height="32" rx="3" fill="#fff7df"/>
+  <rect x="26" y="16" width="12" height="32" rx="3" fill="#fff7df"/>
+  <rect x="42" y="16" width="12" height="32" rx="3" fill="#fff7df"/>
+  <text x="16" y="38" text-anchor="middle" font-family="system-ui, sans-serif" font-size="18" font-weight="700" fill="#d62839">7</text>
+  <text x="32" y="38" text-anchor="middle" font-family="system-ui, sans-serif" font-size="18" font-weight="700" fill="#d62839">7</text>
+  <text x="48" y="38" text-anchor="middle" font-family="system-ui, sans-serif" font-size="18" font-weight="700" fill="#d62839">7</text>
+  <circle cx="22" cy="11" r="2" fill="#ffc94a"/>
+  <circle cx="32" cy="11" r="2" fill="#ffc94a"/>
+  <circle cx="42" cy="11" r="2" fill="#ffc94a"/>
+  <rect x="24" y="53" width="16" height="4" rx="2" fill="#ffc94a"/>
+</svg>

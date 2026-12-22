@@ -1,0 +1,12 @@
+{
+  "id": "slots",
+  "name": "Slots",
+  "version": "0.1.0",
+  "description": "Spin three reels at 1-5 tokens a spin and cash out your winnings.",
+  "entry": "index.html",
+  "icon": "icon.svg",
+  "players": { "min": 1, "max": 1 },
+  "permissions": ["members", "stake", "state", "settle"],
+  "maxStake": 20,
+  "maxPayout": 500
+}
