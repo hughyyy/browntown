@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Deep Fryer</title>
+    <link rel="icon" href="icon.svg" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <main id="app" class="app">
+      <header class="top">
+        <div>
+          <h1>Deep Fryer</h1>
+          <p id="subtitle" class="subtitle">Loading…</p>
+        </div>
+        <p id="viewer" class="viewer"></p>
+      </header>
+
+      <p id="readonly" class="notice notice--readonly" role="status" hidden></p>
+      <p id="empty" class="empty" hidden></p>
+
+      <div id="workspace" class="workspace" hidden>
+        <aside id="panel" class="panel" aria-label="Fry controls">
+          <div class="panel-actions">
+            <button id="reset" type="button" class="button">Reset to defaults</button>
+            <button id="send" type="button" class="button button--primary">Send to chat</button>
+          </div>
+          <p id="status" class="status" role="status" aria-live="polite">Ready</p>
+          <p id="message" class="message" role="alert" hidden></p>
+
+          <details id="section-filters" class="section" open>
+            <summary>Filters</summary>
+            <div id="filters-controls" class="controls"></div>
+          </details>
+
+          <details id="section-jpeg" class="section" open>
+            <summary>JPEG</summary>
+            <div id="jpeg-controls" class="controls"></div>
+          </details>
+
+          <details id="section-bulge" class="section" open>
+            <summary>Bulge</summary>
+            <div id="bulge-controls" class="controls"></div>
+          </details>
+        </aside>
+
+        <section class="stage" aria-label="Image preview">
+          <div id="canvas-wrap" class="canvas-wrap">
+            <canvas id="canvas" class="canvas" width="1" height="1"></canvas>
+            <div id="nubs" class="nubs" aria-label="Bulge nubs"></div>
+            <div id="veil" class="veil" hidden><span>Rendering…</span></div>
+            <div id="popup" class="popup" role="dialog" aria-label="Nub overrides" hidden>
+              <div class="popup-head">
+                <strong id="popup-title">Node 1</strong>
+              </div>
+              <label class="check">
+                <input id="override-enabled" type="checkbox" />
+                <span>Override strength &amp; radius</span>
+              </label>
+              <div id="override-controls" class="controls popup-controls" hidden></div>
+            </div>
+          </div>
+          <p id="hint" class="hint">
+            Click the canvas to add/remove nubs; right-click a node for overrides.
+          </p>
+        </section>
+      </div>
+    </main>
+    <script type="module" src="app.js"></script>
+  </body>
+</html>
