@@ -9,6 +9,16 @@
  * state that names the channel rule blocking posting.
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
+import type { MiniAppView } from "../../shared/types";
+import LiveSessionsStrip from "../miniapps/LiveSessionsStrip.vue";
+import {
+  appsByConversation,
+  appsError,
+  appsLoading,
+  ensureApps,
+  launchMiniApp,
+} from "../miniapps/store";
+import { miniAppIconUrl } from "../miniapps/urls";
 import { useSession } from "../session";
 import { announce } from "../ui/status";
 import ActivityStrip from "./ActivityStrip.vue";
@@ -39,7 +49,18 @@ const busyAttachments = computed(() => uploading.value > 0);
 const emojiOpen = ref(false);
 const attachOpen = ref(false);
 const gifOpen = ref(false);
+const miniAppsOpen = ref(false);
+const openingAppId = ref<string | null>(null);
+const miniAppOpenError = ref<string | null>(null);
 const recorderOpen = ref(false);
+
+const miniAppsOptions = computed<MiniAppView[]>(() =>
+  (appsByConversation[props.summary.id] ?? []).filter((app) => app.enabled),
+);
+const miniAppsLoading = computed(() => appsLoading[props.summary.id] === true);
+const miniAppsDisplayError = computed(
+  () => miniAppOpenError.value ?? appsError[props.summary.id] ?? null,
+);
 
 const textarea = ref<HTMLTextAreaElement | null>(null);
 const emojiButton = ref<HTMLButtonElement | null>(null);
@@ -174,10 +195,11 @@ function closePopovers(): void {
   emojiOpen.value = false;
   attachOpen.value = false;
   gifOpen.value = false;
+  miniAppsOpen.value = false;
 }
 
 function onDocumentPointerDown(event: PointerEvent): void {
-  if (!emojiOpen.value && !attachOpen.value && !gifOpen.value) return;
+  if (!emojiOpen.value && !attachOpen.value && !gifOpen.value && !miniAppsOpen.value) return;
   const target = event.target;
   if (target instanceof Element && target.closest(".composer")) return;
   closePopovers();
@@ -185,7 +207,7 @@ function onDocumentPointerDown(event: PointerEvent): void {
 
 function onDocumentKeydown(event: KeyboardEvent): void {
   if (event.key !== "Escape") return;
-  if (emojiOpen.value || attachOpen.value || gifOpen.value) {
+  if (emojiOpen.value || attachOpen.value || gifOpen.value || miniAppsOpen.value) {
     closePopovers();
     emojiButton.value?.focus();
   }
@@ -416,6 +438,42 @@ function onOpenFilePicker(): void {
   fileInput.value?.click();
 }
 
+function openMiniAppsMenu(): void {
+  attachOpen.value = false;
+  emojiOpen.value = false;
+  gifOpen.value = false;
+  miniAppsOpen.value = true;
+  miniAppOpenError.value = null;
+  void ensureApps(props.summary.id, true).catch(() => undefined);
+}
+
+function reloadMiniApps(): void {
+  miniAppOpenError.value = null;
+  void ensureApps(props.summary.id, true).catch(() => undefined);
+}
+
+function iconUrl(app: MiniAppView): string | null {
+  return miniAppIconUrl(app);
+}
+
+async function launchMiniAppFromMenu(app: MiniAppView): Promise<void> {
+  if (openingAppId.value !== null) return;
+  openingAppId.value = app.id;
+  miniAppOpenError.value = null;
+  try {
+    await launchMiniApp(app.id, props.summary.id);
+    miniAppsOpen.value = false;
+  } catch (cause) {
+    miniAppOpenError.value =
+      cause instanceof Error && cause.message !== ""
+        ? cause.message
+        : "The mini-app couldn't start.";
+    announce(miniAppOpenError.value);
+  } finally {
+    openingAppId.value = null;
+  }
+}
+
 function openRecorder(): void {
   closePopovers();
   recorderOpen.value = true;
@@ -434,6 +492,8 @@ const counterLabel = computed(
 
 <template>
   <div class="composer">
+    <LiveSessionsStrip :conversation-id="summary.id" />
+
     <ActivityStrip
       v-if="summary.kind === 'dm' || summary.kind === 'group'"
       :conversation-id="summary.id"
@@ -497,7 +557,7 @@ const counterLabel = computed(
           aria-label="Add an emoji"
           :aria-expanded="emojiOpen"
           :disabled="blockedReason !== null"
-          @click="emojiOpen = !emojiOpen; attachOpen = false; gifOpen = false"
+          @click="emojiOpen = !emojiOpen; attachOpen = false; gifOpen = false; miniAppsOpen = false"
         >
           <Icon name="emoji" :size="20" />
         </button>
@@ -555,11 +615,11 @@ const counterLabel = computed(
         <button
           type="button"
           class="composer__button"
-          aria-label="Attach a photo or GIF"
+          aria-label="Attach a photo, GIF or mini-app"
           aria-haspopup="menu"
-          :aria-expanded="attachOpen"
+          :aria-expanded="attachOpen || miniAppsOpen"
           :disabled="blockedReason !== null || attachments.length >= MAX_ATTACHMENTS"
-          @click="attachOpen = !attachOpen; emojiOpen = false; gifOpen = false"
+          @click="attachOpen = !attachOpen; emojiOpen = false; gifOpen = false; miniAppsOpen = false"
         >
           <Icon name="image" :size="20" />
         </button>
@@ -610,10 +670,75 @@ const counterLabel = computed(
           type="button"
           role="menuitem"
           class="composer__menu-item"
-          @click="attachOpen = false; gifOpen = true"
+          @click="attachOpen = false; gifOpen = true; miniAppsOpen = false"
         >
           <Icon name="gif" :size="18" /> GIF
         </button>
+        <div class="composer__menu-sep" role="separator"></div>
+        <button
+          type="button"
+          role="menuitem"
+          class="composer__menu-item"
+          @click="openMiniAppsMenu"
+        >
+          <Icon name="apps" :size="18" /> Mini-apps
+        </button>
+      </div>
+
+      <div
+        v-if="miniAppsOpen"
+        class="composer__popover composer__popover--apps"
+        role="menu"
+        aria-label="Mini-apps"
+      >
+        <div class="composer__apps-head">
+          <span>Mini-apps</span>
+          <button type="button" class="composer__apps-close" aria-label="Close mini-apps" @click="miniAppsOpen = false">
+            <Icon name="close" :size="14" />
+          </button>
+        </div>
+        <p v-if="miniAppsOptions.length === 0 && miniAppsLoading" class="composer__apps-status">
+          Loading…
+        </p>
+        <p
+          v-else-if="miniAppsDisplayError !== null"
+          class="composer__apps-status composer__apps-status--error"
+          role="alert"
+        >
+          {{ miniAppsDisplayError }}
+          <button type="button" class="composer__apps-retry" @click="reloadMiniApps">Retry</button>
+        </p>
+        <p v-else-if="miniAppsOptions.length === 0" class="composer__apps-status">
+          No mini-apps enabled here yet.
+        </p>
+        <div v-else class="composer__apps-list">
+          <button
+            v-for="app in miniAppsOptions"
+            :key="app.id"
+            type="button"
+            role="menuitem"
+            class="composer__app"
+            :disabled="openingAppId !== null"
+            @click="launchMiniAppFromMenu(app)"
+          >
+            <span class="composer__app-icon" aria-hidden="true">
+              <img v-if="iconUrl(app)" :src="iconUrl(app) ?? undefined" alt="" />
+              <Icon v-else name="apps" :size="18" />
+            </span>
+            <span class="composer__app-text">
+              <span class="composer__app-name">{{ app.name }}</span>
+              <span class="composer__app-meta">
+                {{ app.description || `${app.players.min}–${app.players.max} players` }}
+              </span>
+            </span>
+            <Icon
+              v-if="openingAppId === app.id"
+              name="spinner"
+              :size="14"
+              class="composer__app-busy"
+            />
+          </button>
+        </div>
       </div>
 
       <div v-if="gifOpen" class="composer__popover composer__popover--gif">
@@ -916,6 +1041,161 @@ const counterLabel = computed(
 
 .composer__menu-item:hover {
   background: var(--surface-2);
+}
+
+.composer__menu-sep {
+  height: 1px;
+  margin: 4px 0;
+  background: var(--line);
+}
+
+.composer__popover--apps {
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  width: min(320px, calc(100vw - 32px));
+  max-height: min(380px, 55vh);
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+  box-shadow: var(--shadow-modal);
+}
+
+.composer__apps-head {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 4px 4px 8px;
+  color: var(--text-2);
+  font-size: var(--fs-12);
+  font-weight: var(--fw-600);
+}
+
+.composer__apps-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.composer__apps-close:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.composer__apps-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin: 0;
+  padding: 8px;
+  color: var(--text-2);
+  font-size: var(--fs-13);
+}
+
+.composer__apps-status--error {
+  color: var(--text);
+}
+
+.composer__apps-retry {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--link);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.composer__apps-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.composer__app {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.composer__app:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+
+.composer__app:disabled {
+  color: var(--text-2);
+  cursor: default;
+}
+
+.composer__app-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text-2);
+  overflow: hidden;
+}
+
+.composer__app-icon img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.composer__app-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.25;
+}
+
+.composer__app-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-14);
+  font-weight: var(--fw-600);
+}
+
+.composer__app-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-2);
+  font-size: var(--fs-12);
+}
+
+.composer__app-busy {
+  color: var(--text-2);
 }
 
 .composer__popover--menu {

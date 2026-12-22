@@ -30,7 +30,8 @@ export type IconName =
   | "transcript"
   | "clock"
   | "speaker"
-  | "pin";
+  | "pin"
+  | "apps";
 
 const PATHS: Record<IconName, string> = {
   send: "M4 12 20 4l-6 16-3-6-7-2Z",
@@ -60,6 +61,7 @@ const PATHS: Record<IconName, string> = {
   clock: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM12 7v5l3 2",
   speaker: "M4 9h3l4-3v12l-4-3H4zM16 8a5 5 0 0 1 0 8M18.5 5.5a8.5 8.5 0 0 1 0 13",
   pin: "M9 4h6l1 7 3 3H5l3-3 1-7ZM12 14v6",
+  apps: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
 };
 
 const props = withDefaults(defineProps<{ name: IconName; size?: number }>(), { size: 20 });

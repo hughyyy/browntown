@@ -16,6 +16,8 @@ import DirectoryPanel from "../directory/DirectoryPanel.vue";
 import type { DirectoryUser } from "../directory/types";
 import AppShell from "../layout/AppShell.vue";
 import type { ShellApi } from "../layout/shell";
+import MiniAppPanel from "../miniapps/MiniAppPanel.vue";
+import { activePanel, closeActivePanel } from "../miniapps/store";
 import { useSession } from "../session";
 import Avatar from "../ui/Avatar.vue";
 import { announce } from "../ui/status";
@@ -68,6 +70,9 @@ watch(
   () => [currentSummary.value?.id ?? null, currentSummary.value?.kind ?? null] as const,
   ([id, kind]) => {
     if (id !== null && kind === "channel") void ensureSurface(id);
+    if (activePanel.value !== null && activePanel.value.conversationId !== id) {
+      closeActivePanel();
+    }
   },
   { immediate: true },
 );
@@ -426,6 +431,14 @@ onBeforeUnmount(() => {
     @close="profileUser = null"
     @message="onProfileMessage"
     @add-to-group="onProfileAddToGroup"
+  />
+
+  <MiniAppPanel
+    v-if="activePanel !== null"
+    :key="activePanel.sessionId"
+    :session-id="activePanel.sessionId"
+    :conversation-id="activePanel.conversationId"
+    :app-id="activePanel.appId"
   />
 </template>
 
