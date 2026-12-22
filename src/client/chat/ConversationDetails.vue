@@ -15,6 +15,7 @@ import Avatar from "../ui/Avatar.vue";
 import { announce } from "../ui/status";
 import AddMembersDialog from "./AddMembersDialog.vue";
 import DialogShell from "./DialogShell.vue";
+import FlairBadge from "./FlairBadge.vue";
 import { conversationAvatar, conversationTitle } from "./present";
 import { useChat } from "./store";
 import type { ConversationMember, ConversationSummary } from "./types";
@@ -182,6 +183,7 @@ function onAdded(): void {
         <span class="details__member-text">
           <span class="details__member-name">
             {{ member.displayName }}
+            <FlairBadge :user-id="member.id" />
             <AgentBadge v-if="chat.personOf(member.id)?.kind === 'agent'" />
             <span v-if="member.id === chat.meId()" class="details__you">(you)</span>
           </span>
